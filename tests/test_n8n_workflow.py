@@ -19,13 +19,14 @@ def assert_connections_exist(workflow: dict[str, Any]) -> None:
     assert len(names) == len(workflow["nodes"])
     for source, channels in workflow["connections"].items():
         assert source in names, source
-        for outputs in channels.values():
-            for connections in outputs:
-                for target in connections:
-                    assert target["node"] in names, target["node"]
+        assert channels.keys() == {"main"}
+        for connections in channels["main"]:
+            for target in connections:
+                assert target["node"] in names, target["node"]
+                assert target["type"] == "main" and target["index"] == 0
 
 
-def test_workflow_routes_to_two_webhook_responses(workflow):
+def assert_intake_routes(workflow: dict[str, Any]) -> None:
     assert_connections_exist(workflow)
     nodes = {node["name"]: node for node in workflow["nodes"]}
     (webhook,) = [node for node in nodes.values() if node["type"] == "n8n-nodes-base.webhook"]
@@ -35,17 +36,44 @@ def test_workflow_routes_to_two_webhook_responses(workflow):
     connections = workflow["connections"]
 
     def destination(name: str, output: int = 0) -> str:
-        (edge,) = connections[name]["main"][output]
-        return edge["node"]
+        outputs = connections.get(name, {}).get("main", [])
+        assert output < len(outputs) and len(outputs[output]) == 1, f"{name} output {output}"
+        return outputs[output][0]["node"]
 
     request = destination(webhook["name"])
     assert nodes[request]["type"] == "n8n-nodes-base.httpRequest"
-    branch = destination(request)
-    assert nodes[branch]["type"] == "n8n-nodes-base.if"
-    for index, route in enumerate(("needs_attention", "queued_for_review")):
-        response = nodes[destination(branch, index)]
-        assert response["type"] == "n8n-nodes-base.respondToWebhook"
-        assert route in response["parameters"]["responseBody"]
+    attention = destination(request)
+    assert nodes[attention]["type"] == "n8n-nodes-base.if"
+    decision = destination(attention, 1)
+    assert nodes[decision]["type"] == "n8n-nodes-base.if"
+    (condition,) = nodes[decision]["parameters"]["conditions"]["conditions"]
+    assert "$json.body?.decision === 'accept'" in condition["leftValue"]
+    assert condition["operator"]["operation"] == "true"
+
+    routes = {
+        "needs_attention": destination(attention),
+        "auto_accepted": destination(decision),
+        "queued_for_review": destination(decision, 1),
+    }
+    responses = {
+        name for name, node in nodes.items() if node["type"] == "n8n-nodes-base.respondToWebhook"
+    }
+    assert len(responses) == 3 and responses == set(routes.values())
+    for route, name in routes.items():
+        response = nodes[name]["parameters"]["responseBody"]
+        assert f"route: '{route}'" in response
+        assert "decision_reason: $json.body?.decision_reason ?? null" in response
+        assert name not in connections
+
+
+def test_workflow_routes_to_three_webhook_responses(workflow):
+    assert_intake_routes(workflow)
+
+
+def test_connection_check_rejects_disconnected_branch(workflow):
+    workflow["connections"]["Auto-accept?"]["main"][0] = []
+    with pytest.raises(AssertionError, match=r"Auto-accept\? output 0"):
+        assert_intake_routes(workflow)
 
 
 def test_connection_check_rejects_dangling_node(workflow):
@@ -60,6 +88,7 @@ def test_http_request_matches_registered_extraction_route(workflow, receipt, mon
     from vireceipt.api import create_app
 
     monkeypatch.delenv("VIRECEIPT_DATABASE_URL", raising=False)
+    monkeypatch.delenv("VIRECEIPT_THRESHOLD_REPORT", raising=False)
     (request,) = [
         node["parameters"]
         for node in workflow["nodes"]

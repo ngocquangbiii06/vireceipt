@@ -16,7 +16,13 @@ curl -H 'Content-Type: image/png' --data-binary @receipt.png \
   'http://localhost:5678/webhook-test/vireceipt-intake?receipt_id=r0001'
 ```
 
-The response contains `receipt_id`, `route`, `job_id`, and `issue_codes`. A verifier error,
-missing receipt, or upstream HTTP failure yields `needs_attention`. Other responses yield
-`queued_for_review`. `job_id` is available when the API persists the extraction in PostgreSQL.
-Every prediction currently has `decision: "review"` and requires human review.
+The response contains `receipt_id`, `route`, `job_id`, `issue_codes`, and `decision_reason`.
+The workflow checks these routes in order.
+
+1. `needs_attention` for an upstream HTTP status other than 200, a missing receipt, or a verifier error.
+2. `auto_accepted` when the API returns `decision: "accept"`. This requires configuring
+   `VIRECEIPT_THRESHOLD_REPORT` on the API with a report containing a selected threshold.
+3. `queued_for_review` for the remaining responses.
+
+`decision_reason` is `null` when the API omits it. `job_id` is available when the API persists
+the extraction in PostgreSQL.

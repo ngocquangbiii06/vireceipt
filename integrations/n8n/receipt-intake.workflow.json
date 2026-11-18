@@ -73,7 +73,41 @@
       "position": [720, -120],
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ JSON.stringify({ receipt_id: $('Receipt webhook').first().json.query.receipt_id ?? null, route: 'needs_attention', job_id: $json.body?.job_id ?? null, issue_codes: Array.isArray($json.body?.verification_issues) ? $json.body.verification_issues.map(issue => issue.code) : [] }) }}",
+        "responseBody": "={{ JSON.stringify({ receipt_id: $('Receipt webhook').first().json.query.receipt_id ?? null, route: 'needs_attention', job_id: $json.body?.job_id ?? null, issue_codes: Array.isArray($json.body?.verification_issues) ? $json.body.verification_issues.map(issue => issue.code) : [], decision_reason: $json.body?.decision_reason ?? null }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "d50ac61f-f86a-4279-ae68-9628debe904e",
+      "name": "Auto-accept?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [720, 120],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
+          "conditions": [
+            {
+              "id": "07cb6dbf-d71c-4c31-be31-d940193eaa99",
+              "leftValue": "={{ $json.body?.decision === 'accept' }}",
+              "rightValue": "",
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "ab1caf6e-8176-47b3-9a91-6a923dfb2b60",
+      "name": "Respond with auto accepted",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [960, 0],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ receipt_id: $('Receipt webhook').first().json.query.receipt_id ?? null, route: 'auto_accepted', job_id: $json.body?.job_id ?? null, issue_codes: Array.isArray($json.body?.verification_issues) ? $json.body.verification_issues.map(issue => issue.code) : [], decision_reason: $json.body?.decision_reason ?? null }) }}",
         "options": {}
       }
     },
@@ -82,10 +116,10 @@
       "name": "Respond with queued for review",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
-      "position": [720, 120],
+      "position": [960, 240],
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ JSON.stringify({ receipt_id: $('Receipt webhook').first().json.query.receipt_id ?? null, route: 'queued_for_review', job_id: $json.body?.job_id ?? null, issue_codes: Array.isArray($json.body?.verification_issues) ? $json.body.verification_issues.map(issue => issue.code) : [] }) }}",
+        "responseBody": "={{ JSON.stringify({ receipt_id: $('Receipt webhook').first().json.query.receipt_id ?? null, route: 'queued_for_review', job_id: $json.body?.job_id ?? null, issue_codes: Array.isArray($json.body?.verification_issues) ? $json.body.verification_issues.map(issue => issue.code) : [], decision_reason: $json.body?.decision_reason ?? null }) }}",
         "options": {}
       }
     }
@@ -95,6 +129,10 @@
     "Extract receipt": { "main": [[{ "node": "Needs attention?", "type": "main", "index": 0 }]] },
     "Needs attention?": { "main": [
       [{ "node": "Respond with needs attention", "type": "main", "index": 0 }],
+      [{ "node": "Auto-accept?", "type": "main", "index": 0 }]
+    ] },
+    "Auto-accept?": { "main": [
+      [{ "node": "Respond with auto accepted", "type": "main", "index": 0 }],
       [{ "node": "Respond with queued for review", "type": "main", "index": 0 }]
     ] }
   }
