@@ -1,0 +1,101 @@
+{
+  "name": "ViReceipt intake",
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "nodes": [
+    {
+      "id": "fc487363-4811-4cfe-863a-f3ceb32717a6",
+      "name": "Receipt webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "webhookId": "1cd94d50-1390-4860-9402-bbee43063295",
+      "position": [0, 0],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "vireceipt-intake",
+        "responseMode": "responseNode",
+        "options": { "binaryData": true, "binaryPropertyName": "data" }
+      }
+    },
+    {
+      "id": "474c6bcb-fd78-40f0-ab99-fba2841923c5",
+      "name": "Extract receipt",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [240, 0],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.VIRECEIPT_API_URL}}/v1/extract",
+        "sendQuery": true,
+        "queryParameters": { "parameters": [
+          { "name": "receipt_id", "value": "={{ $json.query.receipt_id }}" }
+        ] },
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [
+          { "name": "Content-Type", "value": "={{ $json.headers['content-type'] }}" }
+        ] },
+        "sendBody": true,
+        "contentType": "binaryData",
+        "inputDataFieldName": "data",
+        "options": { "response": { "response": {
+          "fullResponse": true, "neverError": true, "responseFormat": "json"
+        } } }
+      }
+    },
+    {
+      "id": "6a0681a0-1165-4f6f-93e1-c5c3aa962ce2",
+      "name": "Needs attention?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [480, 0],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
+          "conditions": [
+            {
+              "id": "d078b9c6-38be-4fe9-889f-c0c08ec5b4ad",
+              "leftValue": "={{ $json.statusCode !== 200 || $json.body?.receipt == null || (Array.isArray($json.body.verification_issues) && $json.body.verification_issues.some(issue => issue.severity === 'error')) }}",
+              "rightValue": "",
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "18a4408c-cca0-44ad-b5e2-c935382b8737",
+      "name": "Respond with needs attention",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [720, -120],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ receipt_id: $('Receipt webhook').first().json.query.receipt_id ?? null, route: 'needs_attention', job_id: $json.body?.job_id ?? null, issue_codes: Array.isArray($json.body?.verification_issues) ? $json.body.verification_issues.map(issue => issue.code) : [] }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "33f652e0-7d59-45f8-b482-244825463912",
+      "name": "Respond with queued for review",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [720, 120],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ receipt_id: $('Receipt webhook').first().json.query.receipt_id ?? null, route: 'queued_for_review', job_id: $json.body?.job_id ?? null, issue_codes: Array.isArray($json.body?.verification_issues) ? $json.body.verification_issues.map(issue => issue.code) : [] }) }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Receipt webhook": { "main": [[{ "node": "Extract receipt", "type": "main", "index": 0 }]] },
+    "Extract receipt": { "main": [[{ "node": "Needs attention?", "type": "main", "index": 0 }]] },
+    "Needs attention?": { "main": [
+      [{ "node": "Respond with needs attention", "type": "main", "index": 0 }],
+      [{ "node": "Respond with queued for review", "type": "main", "index": 0 }]
+    ] }
+  }
+}
