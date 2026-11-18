@@ -107,3 +107,11 @@ Nhánh `wave/Z2` nối từ `wave/Z1`.
 | [Z2-01](Z2-01.md) | Chọn ngưỡng từ chối trên `val`: `vireceipt-threshold` | Codex | Eval harness | review |
 | [Z2-02](Z2-02.md) | Endpoint vận hành `GET /v1/metrics` | Codex | T6-09..T6-11 | review |
 | [Z2-03](Z2-03.md) | CI chạy demo offline và smoke Docker Compose | Codex | Z1-02, Z1-03, Z2-02 | review |
+
+## Đợt Z3 — khép vòng từ chối (Claude lập 2026-11-19 theo ủy quyền của chủ repo)
+
+Nhánh `wave/Z3` nối từ `wave/Z2`.
+
+| Mã | Việc | Người làm | Phụ thuộc | Trạng thái |
+|---|---|---|---|---|
+| [Z3-01](Z3-01.md) | Áp ngưỡng từ chối vào `decision` | Codex | Z2-01 | todo |
