@@ -117,3 +117,4 @@ Nhánh `wave/Z3` nối từ `wave/Z2`.
 | [Z3-01](Z3-01.md) | Áp ngưỡng từ chối vào `decision` | Codex | Z2-01 | review |
 | [Z3-02](Z3-02.md) | Demo offline thể hiện vòng ngưỡng | Codex | Z1-03, Z2-01, Z3-01 | review |
 | [Z3-03](Z3-03.md) | n8n: nhánh tự chấp nhận | Codex | Z1-01, Z3-01 | review |
+| [Z3-04](Z3-04.md) | n8n chạy bằng một lệnh Compose, đủ ba nhánh | Codex | Z1-02, Z3-01, Z3-03 | todo |
