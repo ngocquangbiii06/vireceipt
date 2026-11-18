@@ -86,3 +86,14 @@ Các task chọn dữ liệu/train vẫn chờ kết luận T1-01 và dữ liệ
 | [R-02](R-02.md) | Grounding ngày năm 2 chữ số và năm đứng trước | Codex | — | review |
 | [R-03](R-03.md) | Kiểm OCR giữ dấu tiếng Việt (ảnh tổng hợp) | Codex | — | review |
 | [T4-01](T4-01.md) | Chuyển nhãn thành dữ liệu fine-tune (SFT) | Codex | — | review |
+
+## Đợt Z1 — đóng gói để demo (Claude lập 2026-11-18 theo ủy quyền của chủ repo)
+
+Nhánh `wave/Z1` nối từ `wave/R1`.
+
+| Mã | Việc | Người làm | Phụ thuộc | Trạng thái |
+|---|---|---|---|---|
+| [Z1-01](Z1-01.md) | Mẫu workflow n8n gọi API trích xuất | Codex | T6-06, T6-11 | todo |
+| [Z1-02](Z1-02.md) | Docker Compose API + PostgreSQL, extractor tổng hợp | Codex | T6-08..T6-11 | todo |
+| [Z1-03](Z1-03.md) | Demo offline end-to-end trên dữ liệu tổng hợp | Codex | Z1-02 | todo |
+| [Z1-04](Z1-04.md) | README: đã chạy được và còn kế hoạch | Codex | Z1-01..Z1-03 | todo |
