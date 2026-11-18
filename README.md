@@ -45,6 +45,9 @@ To try the same synthetic extractor over HTTP with a PostgreSQL-backed review qu
 docker compose up
 ```
 
+If port 8000 is already in use, set `VIRECEIPT_API_PORT` to a free port such as `8001` before
+running Compose, and use that port in the API URL.
+
 Open the API docs at `http://127.0.0.1:8000/docs`, send a generated PNG to `POST /v1/extract`
 with `receipt_id=r0001`, and inspect the queue via `GET /v1/requests`. For webhook intake,
 import the [n8n workflow template](integrations/n8n/).
@@ -74,7 +77,8 @@ photo ──► preprocess (rotate, crop, quality score)
 | Confidence-based auto-accept | `planned` | Predictions currently carry `decision: "review"`. |
 | FastAPI, PostgreSQL and review UI | `implemented + tested` | Tests cover the API, storage and corrections, including PostgreSQL-backed tests in CI. |
 | n8n workflow template | `implemented + tested` | Static tests check its graph and the FastAPI route contract. |
-| Local demo and Docker Compose | `implemented + tested` | The synthetic demo runs end to end. Compose has configuration checks. |
+| Offline synthetic demo | `implemented + tested` | The synthetic demo runs end to end. |
+| Docker Compose | `implemented` | Built and smoke-tested locally on 2026-11-18 (`/healthz`, `POST /v1/extract` persisted to PostgreSQL, `GET /v1/requests`); see the Z1-02 handoff. CI covers static configuration tests only. |
 
 ## Output schema
 
