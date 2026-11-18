@@ -97,3 +97,13 @@ Nhánh `wave/Z1` nối từ `wave/R1`.
 | [Z1-02](Z1-02.md) | Docker Compose API + PostgreSQL, extractor tổng hợp | Codex | T6-08..T6-11 | review |
 | [Z1-03](Z1-03.md) | Demo offline end-to-end trên dữ liệu tổng hợp | Codex | Z1-02 | review |
 | [Z1-04](Z1-04.md) | README: đã chạy được và còn kế hoạch | Codex | Z1-01..Z1-03 | review |
+
+## Đợt Z2 — vận hành và ngưỡng từ chối (Claude lập 2026-11-18 theo ủy quyền của chủ repo)
+
+Nhánh `wave/Z2` nối từ `wave/Z1`.
+
+| Mã | Việc | Người làm | Phụ thuộc | Trạng thái |
+|---|---|---|---|---|
+| [Z2-01](Z2-01.md) | Chọn ngưỡng từ chối trên `val`: `vireceipt-threshold` | Codex | Eval harness | todo |
+| [Z2-02](Z2-02.md) | Endpoint vận hành `GET /v1/metrics` | Codex | T6-09..T6-11 | todo |
+| [Z2-03](Z2-03.md) | CI chạy demo offline và smoke Docker Compose | Codex | Z1-02, Z1-03, Z2-02 | todo |
