@@ -3,9 +3,9 @@
 Vietnamese receipt extraction that checks its own output and says when it is not sure.
 
 ViReceipt reads a phone photo of a Vietnamese retail receipt and returns structured JSON
-(seller, date, line items, subtotal, discount, VAT, total). A verification layer checks the
-arithmetic and the evidence behind every value; when a check fails or confidence is low, the
-receipt goes to a human reviewer instead of being accepted silently.
+(seller, date, line items, subtotal, discount, VAT, total). The verifier checks the schema,
+arithmetic and dates, and checks grounding when OCR text is available. The extraction pipeline
+sends every prediction to human review.
 
 > **Status: extraction pipeline implemented; no benchmark results yet.** The schema, labeling
 > tools, evaluation harness and a configurable VLM API adapter exist. Every benchmark number
@@ -19,13 +19,39 @@ Reading receipts is not new (see the MC-OCR 2021 challenge). What this project a
 1. **Abstention with a measured guarantee.** The goal is a statement a business can use:
    "at the chosen threshold the system accepts X% of receipts on its own, and Y% of those are
    fully correct; the rest go to review." The threshold is chosen on `val`, reported on `test`.
-2. **A real-world test set.** 100+ receipts photographed by the author, split by store, frozen
-   in week 1 and run **once** at the end.
+2. **A real-world test set.** The plan is to photograph 100+ receipts, split them by store,
+   and freeze the test split for a **single** final run.
 3. **Cost and latency next to accuracy.** A fine-tuned ~2B vision-language model is compared
    with an OCR + LLM pipeline and a commercial VLM API on accuracy, cost per receipt and latency.
-4. **A closed loop.** Corrections made in the review UI are stored as new training data.
+4. **A closed loop.** The review UI saves corrections separately from the original predictions.
+   A future training workflow will curate those corrections.
 
-## Architecture (planned)
+## Try it in 1 minute
+
+With a synced Python environment (see [Quickstart](#quickstart)), choose a new output directory
+and run the offline demo:
+
+```bash
+uv run python scripts/demo_offline.py --out runs/synthetic-demo
+```
+
+The demo generates PNGs, runs a deterministic synthetic extractor through the verifier, and
+evaluates the predictions against synthetic labels. One prediction deliberately has the wrong
+total. The images, predictions and reports are marked `SYNTHETIC_DEMO`.
+
+To try the same synthetic extractor over HTTP with a PostgreSQL-backed review queue:
+
+```bash
+docker compose up
+```
+
+Open the API docs at `http://127.0.0.1:8000/docs`, send a generated PNG to `POST /v1/extract`
+with `receipt_id=r0001`, and inspect the queue via `GET /v1/requests`. For webhook intake,
+import the [n8n workflow template](integrations/n8n/).
+
+## Architecture
+
+The diagram shows the target architecture.
 
 ```
 photo ──► preprocess (rotate, crop, quality score)
@@ -38,6 +64,17 @@ photo ──► preprocess (rotate, crop, quality score)
       ──► accept  |  flag fields  |  send to human review
       ──► FastAPI + PostgreSQL + review UI (corrections saved) + n8n workflow template
 ```
+
+| Component | Status | Scope |
+|---|---|---|
+| Photo rotation, cropping and quality scoring | `planned` | The API already validates image uploads. |
+| PaddleOCR + LLM and Chat Completions VLM | `implemented, unmeasured` | Adapter tests use fixtures or local stubs. Live compatibility and real-receipt accuracy remain unmeasured. |
+| QLoRA fine-tuned VLM | `planned` | The training-data exporter is implemented and tested. Training awaits labeled data. |
+| Receipt JSON, verifier and evaluation | `implemented + tested` | Schema, arithmetic, date, OCR grounding and evaluation are covered by tests. |
+| Confidence-based auto-accept | `planned` | Predictions currently carry `decision: "review"`. |
+| FastAPI, PostgreSQL and review UI | `implemented + tested` | Tests cover the API, storage and corrections, including PostgreSQL-backed tests in CI. |
+| n8n workflow template | `implemented + tested` | Static tests check its graph and the FastAPI route contract. |
+| Local demo and Docker Compose | `implemented + tested` | The synthetic demo runs end to end. Compose has configuration checks. |
 
 ## Output schema
 
@@ -356,7 +393,13 @@ src/vireceipt/
   schemas/receipt.schema.json   output contract
   schema.py                     schema loading and validation
   normalize.py                  text and money normalisation
+  extractors/                   VLM and OCR + LLM adapters
+  verify.py                     schema, arithmetic, date and grounding checks
+  api.py                        HTTP extraction and review API
+  training/                     fine-tuning data export
   eval/                         metrics, report, test-set lock, CLIs
+integrations/n8n/               webhook workflow template
+scripts/demo_offline.py         synthetic extraction and evaluation demo
 tests/                          unit tests and small synthetic fixtures
 docs/labeling-guide.md          how to label a receipt
 docs/adr/                       design decisions
@@ -366,16 +409,14 @@ locks/                          committed hash of the frozen test set
 results/                        committed evaluation reports
 ```
 
-Planned in later weeks: `extractors/`, `verify.py`, `api/`, `review_ui/`, `training/`, `n8n/`.
-
 ## Roadmap
 
 - [ ] W1 — check data and model licences, collect and label 100+ own receipts, freeze `test`
 - [ ] W2 — baselines A (OCR + LLM) and B (VLM API) on `val`
-- [ ] W3 — verifier and abstention; coverage/accuracy curve on `val`
+- [ ] W3 — choose an abstention threshold and measure the coverage/accuracy curve on `val`
 - [ ] W4–5 — QLoRA fine-tune of a ~2B VLM on a Kaggle T4, tracked in MLflow; error analysis
-- [ ] W6 — serving, FastAPI, PostgreSQL, review UI, Docker Compose
-- [ ] W7 — public demo, n8n template, latency and accept-rate monitoring
+- [x] W6 — local FastAPI serving, PostgreSQL, review UI and Docker Compose configuration
+- [ ] W7 — public demo, latency and accept-rate monitoring
 - [ ] W8 — single final run on `test`, report, model card, demo video
 
 ## Data and licences

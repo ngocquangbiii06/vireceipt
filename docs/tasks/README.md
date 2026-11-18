@@ -93,7 +93,7 @@ Nhánh `wave/Z1` nối từ `wave/R1`.
 
 | Mã | Việc | Người làm | Phụ thuộc | Trạng thái |
 |---|---|---|---|---|
-| [Z1-01](Z1-01.md) | Mẫu workflow n8n gọi API trích xuất | Codex | T6-06, T6-11 | todo |
-| [Z1-02](Z1-02.md) | Docker Compose API + PostgreSQL, extractor tổng hợp | Codex | T6-08..T6-11 | todo |
-| [Z1-03](Z1-03.md) | Demo offline end-to-end trên dữ liệu tổng hợp | Codex | Z1-02 | todo |
-| [Z1-04](Z1-04.md) | README: đã chạy được và còn kế hoạch | Codex | Z1-01..Z1-03 | todo |
+| [Z1-01](Z1-01.md) | Mẫu workflow n8n gọi API trích xuất | Codex | T6-06, T6-11 | review |
+| [Z1-02](Z1-02.md) | Docker Compose API + PostgreSQL, extractor tổng hợp | Codex | T6-08..T6-11 | review |
+| [Z1-03](Z1-03.md) | Demo offline end-to-end trên dữ liệu tổng hợp | Codex | Z1-02 | review |
+| [Z1-04](Z1-04.md) | README: đã chạy được và còn kế hoạch | Codex | Z1-01..Z1-03 | review |
