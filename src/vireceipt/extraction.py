@@ -11,6 +11,7 @@ from pathlib import Path
 from time import perf_counter
 from typing import Any, Protocol
 
+from vireceipt.decision import decide
 from vireceipt.eval.io import Prediction
 from vireceipt.verify import verify_receipt
 
@@ -34,7 +35,11 @@ class Extractor(Protocol):
 
 
 def extract_images(
-    images: Mapping[str, Path], extractor: Extractor, *, today: date | None = None
+    images: Mapping[str, Path],
+    extractor: Extractor,
+    *,
+    today: date | None = None,
+    threshold: float | None = None,
 ) -> list[Prediction]:
     """Run in input order, retaining failed and schema-invalid predictions for evaluation."""
     predictions = []
@@ -73,7 +78,9 @@ def extract_images(
             except (TypeError, ValueError, OverflowError, RecursionError):
                 error = "invalid_result"
         verification = verify_receipt(receipt, today=today, ocr_text=ocr_text)
+        decision, reason = decide(threshold, confidence, verification, error=error)
         extra = {
+            "decision_reason": reason,
             "schema_valid": verification.schema_valid,
             "verification_issues": [asdict(issue) for issue in verification.issues],
             "grounding": {
@@ -83,6 +90,8 @@ def extract_images(
         }
         if error:
             extra["error"] = error
+        if threshold is not None:
+            extra["threshold"] = threshold
         predictions.append(
             Prediction(
                 record_id,
@@ -90,7 +99,7 @@ def extract_images(
                 confidence=confidence,
                 cost_usd=cost,
                 latency_ms=elapsed,
-                decision="review",
+                decision=decision,
                 extra=extra,
             )
         )

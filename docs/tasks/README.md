@@ -114,4 +114,4 @@ Nhánh `wave/Z3` nối từ `wave/Z2`.
 
 | Mã | Việc | Người làm | Phụ thuộc | Trạng thái |
 |---|---|---|---|---|
-| [Z3-01](Z3-01.md) | Áp ngưỡng từ chối vào `decision` | Codex | Z2-01 | todo |
+| [Z3-01](Z3-01.md) | Áp ngưỡng từ chối vào `decision` | Codex | Z2-01 | review |

@@ -74,7 +74,7 @@ photo ──► preprocess (rotate, crop, quality score)
 | PaddleOCR + LLM and Chat Completions VLM | `implemented, unmeasured` | Adapter tests use fixtures or local stubs. Live compatibility and real-receipt accuracy remain unmeasured. |
 | QLoRA fine-tuned VLM | `planned` | The training-data exporter is implemented and tested. Training awaits labeled data. |
 | Receipt JSON, verifier and evaluation | `implemented + tested` | Schema, arithmetic, date, OCR grounding and evaluation are covered by tests. |
-| Confidence-based auto-accept | `planned` | Predictions currently carry `decision: "review"`. |
+| Confidence-based auto-accept | `implemented, unmeasured` | Optional train/validation threshold and verifier checks. |
 | FastAPI, PostgreSQL and review UI | `implemented + tested` | Tests cover the API, storage and corrections, including PostgreSQL-backed tests in CI. |
 | n8n workflow template | `implemented + tested` | Static tests check its graph and the FastAPI route contract. |
 | Offline synthetic demo | `implemented + tested` | The synthetic demo runs end to end. |
@@ -121,6 +121,14 @@ Select a confidence threshold on validation predictions with
 `uv run vireceipt-threshold --split val --gold VAL_LABELS --pred VAL_PREDICTIONS --target-accuracy TARGET --out runs/threshold.json`.
 The report includes the coverage and accuracy at each observed threshold. If none meets the target
 and minimum accepted count, the command still writes the report and exits with status 1.
+
+Enable auto-accept with `--threshold-report runs/threshold.json` for `vireceipt-extract` or set
+`VIRECEIPT_THRESHOLD_REPORT` to the report path before starting the API. Invalid reports,
+including `test` reports, cause CLI exit code 2 or prevent API startup. An absent report or a
+null threshold keeps every prediction in `review`. With a numeric threshold, predictions
+include the threshold used and the decision reason. Acceptance requires confidence at or above
+the threshold, a valid schema, no extraction or verification errors, and OCR support for all
+checked fields. No threshold has been selected on real receipt data yet.
 
 How to label: [docs/labeling-guide.md](docs/labeling-guide.md). Data layout: [data/README.md](data/README.md).
 
@@ -198,7 +206,7 @@ The manifest accepts only unique IDs (`r` plus four digits) and relative image p
 are rejected. `--overwrite` is required to replace an existing prediction file. The manifest,
 source images and frozen `data/labels/test.jsonl` cannot be overwritten.
 
-Every prediction currently has `decision: "review"`. Missing confidence/cost stays `null`;
+The default decision is `review` with reason `no_threshold`. Missing confidence/cost stays `null`;
 latency measures the adapter call. Schema-invalid JSON is retained with `schema_valid: false`.
 An adapter failure produces a null receipt and an error code; later images still run, the
 output is written atomically, and the CLI exits with code 1. A schema-invalid output alone
@@ -274,7 +282,7 @@ uv run --group ocr vireceipt-extract data/manifest.jsonl --extractor vireceipt.e
 This adapter sends only OCR text to the LLM; images stay in the local OCR stage. Blank OCR
 fails the image without an LLM request. Configure `VIRECEIPT_LLM_TIMEOUT` (default 60 seconds)
 and `VIRECEIPT_LLM_MAX_TOKENS` (default 4096) as needed. The same JSON parsing, no-retry,
-review-only decisions and null confidence/cost rules apply. End-to-end transport tests use
+decision and null confidence/cost rules apply. End-to-end transport tests use
 a local HTTP stub; neither adapter has been benchmarked on real receipts.
 
 ## Reviewing and correcting predictions
@@ -319,7 +327,7 @@ The backend runs in a thread pool, one call at a time per app; temporary images 
 each request. The server chooses its backend through environment configuration.
 
 The response is the same flat prediction object used by the eval harness, including verification
-issues and grounding metadata. Every decision remains `review`. Invalid schema alone returns 200
+issues, grounding metadata and the decision reason. Invalid schema alone returns 200
 with the raw receipt; backend/metadata failures return 502 with a null receipt and a sanitized
 error code. Bad IDs/images use 4xx responses; upload limits use 413. No transcript is included.
 
@@ -333,7 +341,7 @@ uv sync --group api --group storage
 # Then start the same Uvicorn factory above, with the database already provisioned.
 ```
 
-Startup initializes the request table/index idempotently; connection/configuration errors stop
+Startup applies the request-table migrations idempotently; connection/configuration errors stop
 startup. Local database connections can be plain; remote hosts require certificate-verified TLS.
 Each extraction gets a new UUID `job_id` after the original image and prediction are committed,
 including invalid model output and backend failures. Reusing a receipt ID creates another job.
@@ -346,8 +354,10 @@ Read persisted jobs without invoking the model:
 
 - `GET /v1/requests?limit=50&offset=0&status=review` returns `{items, limit, offset}`;
   items contain only UUID, receipt ID, status, revision and timestamps. Limit is 1–100;
-  offset is nonnegative, status can be omitted or `review`/`corrected`. Newest jobs come first,
-  with UUID as the tie-breaker. Offset pages can shift when concurrent requests are inserted.
+  offset is nonnegative. By default, the queue includes `review` and `corrected` jobs.
+  Auto-accepted jobs are listed only when you pass `status=accepted`, and can still be corrected
+  for spot checks. Newest jobs come first, with UUID as the tie-breaker. Offset pages can shift when
+  concurrent requests are inserted.
 - `GET /v1/requests/{job_id}` returns that metadata, image MIME, the original prediction and
   the current correction (initially null), without image bytes. Timestamps use ISO format.
 - `GET /v1/requests/{job_id}/image` returns the original bytes with their stored image MIME.

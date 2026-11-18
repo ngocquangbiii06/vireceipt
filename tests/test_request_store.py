@@ -124,7 +124,7 @@ def test_invalid_save_never_opens_database(monkeypatch, scenario):
     if scenario == "id":
         prediction = Prediction("bad", None, decision="review")
     elif scenario == "decision":
-        prediction = Prediction("r0001", None, decision="accept")
+        prediction = Prediction("r0001", None, decision="accepted")
     elif scenario == "mime":
         mime = "text/plain"
     elif scenario == "image":

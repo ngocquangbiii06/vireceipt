@@ -13,6 +13,42 @@ from vireceipt.extraction import ExtractionResult
 TODAY = date(2026, 10, 23)
 
 
+@pytest.mark.parametrize("mode", ["absent", "val", "ungrounded", "test"])
+def test_api_loads_threshold_at_startup(tmp_path, monkeypatch, png, receipt, mode):
+    from vireceipt.api import create_app
+
+    monkeypatch.delenv("VIRECEIPT_THRESHOLD_REPORT", raising=False)
+    report = tmp_path / "threshold.json"
+    if mode != "absent":
+        split = "test" if mode == "test" else "val"
+        report.write_text(f'{{"split":"{split}","threshold":0.8}}', encoding="utf-8")
+        monkeypatch.setenv("VIRECEIPT_THRESHOLD_REPORT", str(report))
+
+    def backend(image):
+        evidence = "no matching fields" if mode == "ungrounded" else None
+        return ExtractionResult(receipt, confidence=0.8, ocr_text=evidence)
+
+    if mode == "test":
+        with pytest.raises(ValueError, match="VIRECEIPT_THRESHOLD_REPORT.*split"):
+            create_app(backend, today=TODAY)
+        return
+    app = create_app(backend, today=TODAY)
+    report.unlink(missing_ok=True)
+    with TestClient(app) as client:
+        response = client.post(
+            "/v1/extract?receipt_id=r0001", content=png, headers={"Content-Type": "image/png"}
+        )
+    assert response.status_code == 200
+    body = response.json()
+    expected = {
+        "absent": ("review", "no_threshold"),
+        "val": ("accept", "accepted"),
+        "ungrounded": ("review", "not_grounded"),
+    }[mode]
+    assert (body["decision"], body["decision_reason"]) == expected
+    assert body.get("threshold") == (None if mode == "absent" else 0.8)
+
+
 @pytest.fixture
 def png():
     stream = io.BytesIO()

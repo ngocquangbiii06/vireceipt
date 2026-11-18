@@ -135,8 +135,51 @@ def test_storage_unavailable_routes_are_sanitized(configured, suffix):
 
 @pytest.mark.parametrize(
     "path",
-    ["?limit=0", "?limit=101", "?offset=-1", "?status=accepted", "/bad-uuid", "/bad-uuid/image"],
+    ["?limit=0", "?limit=101", "?offset=-1", "?status=accept", "/bad-uuid", "/bad-uuid/image"],
 )
 def test_invalid_request_queries_are_rejected_before_storage(path):
     with TestClient(create_app(lambda image: ExtractionResult(None))) as client:
         assert client.get(ROOT + path).status_code == 422
+
+
+def test_accepted_filter_reaches_store():
+    def accepted_page(*, limit, offset, status):
+        assert (limit, offset, status) == (50, 0, "accepted")
+        return []
+
+    store = SimpleNamespace(list_requests=accepted_page)
+    with TestClient(create_app(lambda image: ExtractionResult(None), store=store)) as client:
+        response = client.get(ROOT, params={"status": "accepted"})
+    assert response.status_code == 200 and response.json()["items"] == []
+
+
+def test_accepted_extraction_can_be_sampled_and_corrected(
+    api_repository, api_png, receipt, tmp_path, monkeypatch
+):
+    store, ids, _ = api_repository
+    report = tmp_path / "threshold.json"
+    report.write_text('{"split":"val","threshold":0.8}', encoding="utf-8")
+    monkeypatch.setenv("VIRECEIPT_THRESHOLD_REPORT", str(report))
+    app = create_app(lambda image: ExtractionResult(receipt, 0.8), today=TODAY, store=store)
+    with TestClient(app) as client:
+        response = client.post(
+            "/v1/extract?receipt_id=r0001", content=api_png, headers={"Content-Type": "image/png"}
+        )
+        assert response.status_code == 200 and response.json()["decision"] == "accept"
+        job_id = response.json()["job_id"]
+        ids.append(job_id)
+        path = f"{ROOT}/{job_id}"
+        job = client.get(path).json()
+        assert job["status"] == "accepted" and job["correction"] is None
+        assert job_id not in {item["job_id"] for item in client.get(ROOT).json()["items"]}
+        sampled = client.get(ROOT, params={"status": "accepted"}).json()["items"]
+        assert job_id in {item["job_id"] for item in sampled}
+        metrics = client.get("/v1/metrics").json()
+        assert metrics["by_status"]["accepted"] >= 1 and metrics["by_decision"]["accept"] >= 1
+        body = dict(
+            receipt=receipt, expected_revision=0, store_id="shop-1", source="own", quality=["good"]
+        )
+        assert client.put(path + "/correction", json=body).json()["revision"] == 1
+        assert client.put(path + "/correction", json=body).status_code == 409
+        corrected = client.get(path).json()
+        assert corrected["status"] == "corrected" and corrected["prediction"] == job["prediction"]

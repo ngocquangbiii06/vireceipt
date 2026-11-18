@@ -139,3 +139,37 @@ def test_absolute_image_and_frozen_test_output_are_refused(inputs):
     args[-1] = str(manifest.parent / "data" / "labels" / "test.jsonl")
     assert main([*args, "--overwrite"]) == 1 and calls == []
     assert not (manifest.parent / "data").exists()
+
+
+@pytest.mark.parametrize("mode", ["absent", "null", "val", "test"])
+def test_cli_uses_only_allowed_threshold_reports(
+    inputs, tmp_path, monkeypatch, receipt, capsys, mode
+):
+    from vireceipt.extract_cli import main
+
+    _, output, _, args = inputs
+    report = tmp_path / "threshold.json"
+    if mode != "absent":
+        value = "null" if mode == "null" else "0.8"
+        split = "test" if mode == "test" else "val"
+        report.write_text(f'{{"split":"{split}","threshold":{value}}}', encoding="utf-8")
+        args += ["--threshold-report", str(report)]
+
+    def backend(image):
+        assert mode != "test", "Invalid reports must be rejected before extraction"
+        return ExtractionResult(receipt, confidence=0.8)
+
+    monkeypatch.setitem(sys.modules, "synthetic_backend", SimpleNamespace(extract=backend))
+    if mode == "test":
+        assert main(args) == 2
+        assert "split must be val or train" in capsys.readouterr().err
+        assert not output.exists()
+    else:
+        assert main(args) == 0
+        expected = ("accept", "accepted") if mode == "val" else ("review", "no_threshold")
+        predictions = load_predictions(output)
+        assert len(predictions) == 2
+        assert ("2 accepted" if mode == "val" else "all require review") in capsys.readouterr().out
+        for prediction in predictions:
+            assert (prediction.decision, prediction.extra["decision_reason"]) == expected
+            assert prediction.extra.get("threshold") == (0.8 if mode == "val" else None)

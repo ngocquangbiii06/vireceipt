@@ -15,6 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from vireceipt.api_images import MAX_BYTES, UploadError, validate_image
 from vireceipt.api_requests import requests_router
 from vireceipt.database import DatabaseConfig, init_database
+from vireceipt.decision import load_threshold
 from vireceipt.extraction import Extractor, extract_images
 from vireceipt.request_store import RequestStore
 
@@ -26,6 +27,11 @@ def create_app(
     store: RequestStore | None = None,
 ) -> FastAPI:
     """Select the backend explicitly; persist only with a store or configured database URL."""
+    report = os.environ.get("VIRECEIPT_THRESHOLD_REPORT")
+    try:
+        threshold = load_threshold(Path(report)) if report is not None else None
+    except ValueError as error:
+        raise ValueError(f"VIRECEIPT_THRESHOLD_REPORT: {error}") from None
     if extractor is None:
         choice = os.environ.get("VIRECEIPT_API_BACKEND", "")
         if choice == "vlm":
@@ -58,7 +64,9 @@ def create_app(
         with tempfile.TemporaryDirectory(prefix="vireceipt-api-") as directory:
             image = Path(directory) / ("receipt" + suffix)
             image.write_bytes(payload)
-            (prediction,) = extract_images({record_id: image}, extractor, today=today)
+            (prediction,) = extract_images(
+                {record_id: image}, extractor, today=today, threshold=threshold
+            )
         row = vars(prediction).copy()
         row.update(row.pop("extra"))
         if store is not None:

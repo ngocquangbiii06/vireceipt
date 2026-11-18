@@ -70,7 +70,7 @@ def requests_router(store: RequestStore | None, *, today: date | None = None) ->
     def list_requests(
         limit: Annotated[int, Query(ge=1, le=100)] = 50,
         offset: Annotated[int, Query(ge=0)] = 0,
-        status: Literal["review", "corrected"] | None = None,
+        status: Literal["review", "corrected", "accepted"] | None = None,
     ) -> JSONResponse:
         if store is None:
             raise HTTPException(503, "storage_not_configured")

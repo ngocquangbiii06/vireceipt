@@ -95,7 +95,7 @@ class RequestStore:
         if (
             not isinstance(prediction.id, str)
             or not re.fullmatch(r"r[0-9]{4}", prediction.id)
-            or prediction.decision != "review"
+            or prediction.decision not in ("review", "accept")
             or image_mime not in ("image/jpeg", "image/png")
             or not isinstance(image, bytes)
             or not 1 <= len(image) <= 10 * 1024 * 1024
@@ -116,12 +116,13 @@ class RequestStore:
         except (TypeError, ValueError, OverflowError, RecursionError) as error:
             raise ValueError("Prediction must be strict UTF-8 JSON") from error
         job_id = str(uuid4())
+        status = "accepted" if prediction.decision == "accept" else "review"
         with connection(self.config) as conn, closing(conn.cursor()) as cursor:
             cursor.execute(
                 "INSERT INTO vireceipt_requests "
-                "(job_id, receipt_id, image_mime, image, prediction) "
-                "VALUES (%s, %s, %s, %s, %s::json)",
-                (job_id, prediction.id, image_mime, image, payload),
+                "(job_id, receipt_id, image_mime, image, prediction, status) "
+                "VALUES (%s, %s, %s, %s, %s::json, %s)",
+                (job_id, prediction.id, image_mime, image, payload, status),
             )
         return job_id
 
@@ -192,7 +193,7 @@ class RequestStore:
         offset: int = 0,
         status: str | None = None,
     ) -> list[RequestSummary]:
-        """Return bounded metadata pages, newest first, optionally filtered by review state."""
+        """Return newest jobs first; accepted jobs require an explicit status filter."""
         if (
             isinstance(limit, bool)
             or not isinstance(limit, int)
@@ -200,10 +201,14 @@ class RequestStore:
             or isinstance(offset, bool)
             or not isinstance(offset, int)
             or offset < 0
-            or status not in (None, "review", "corrected")
+            or status not in (None, "review", "corrected", "accepted")
         ):
             raise ValueError("Invalid request page")
-        where = " WHERE status = %s" if status is not None else ""
+        where = (
+            " WHERE status = %s"
+            if status is not None
+            else " WHERE status IN ('review', 'corrected')"
+        )
         params = (status, limit, offset) if status is not None else (limit, offset)
         with connection(self.config) as conn, closing(conn.cursor()) as cursor:
             cursor.execute(

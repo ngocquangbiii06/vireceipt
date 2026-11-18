@@ -82,11 +82,13 @@ def connection(config: DatabaseConfig) -> Iterator[Any]:
 
 
 def init_database(config: DatabaseConfig) -> None:
-    """Apply the initial idempotent DDL without resetting existing request data."""
-    sql = files("vireceipt").joinpath("sql/001_requests.sql").read_text(encoding="utf-8")
+    """Apply idempotent migrations in order within a single transaction."""
+    sql = files("vireceipt").joinpath("sql")
     with connection(config) as conn:
         cursor = conn.cursor()
         try:
-            cursor.execute(sql)
+            cursor.execute("SELECT pg_advisory_xact_lock(hashtext('vireceipt_requests_schema'))")
+            for migration in ("001_requests.sql", "002_accepted_status.sql"):
+                cursor.execute(sql.joinpath(migration).read_text(encoding="utf-8"))
         finally:
             cursor.close()

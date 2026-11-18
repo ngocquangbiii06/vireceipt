@@ -153,3 +153,39 @@ def test_migration_is_idempotent_and_preserves_json_on_real_postgres(receipt):
             conn.cursor().execute(
                 "DELETE FROM vireceipt_requests WHERE job_id = %s::uuid", (job_id,)
             )
+
+
+def test_accepted_migration_upgrades_a_populated_001_schema(api_repository):
+    from importlib.resources import files
+
+    from pg8000.dbapi import DatabaseError
+
+    from vireceipt.database import connection
+
+    store, _, _ = api_repository
+    sql = files("vireceipt").joinpath("sql")
+    schema = "z3_" + uuid4().hex
+    with connection(store.config) as conn:
+        cursor = conn.cursor()
+        cursor.execute(f"CREATE SCHEMA {schema}")
+        cursor.execute(f"SET LOCAL search_path TO {schema}, pg_catalog")
+        cursor.execute(sql.joinpath("001_requests.sql").read_text(encoding="utf-8"))
+        cursor.execute(
+            "INSERT INTO vireceipt_requests (job_id, receipt_id, image_mime, image, prediction) "
+            "VALUES (%s, 'r0001', 'image/png', %s, '{}'::json)",
+            (str(uuid4()), b"image"),
+        )
+        migration = sql.joinpath("002_accepted_status.sql").read_text(encoding="utf-8")
+        cursor.execute(migration)
+        cursor.execute("SELECT status, revision FROM vireceipt_requests")
+        assert tuple(cursor.fetchone()) == ("review", 0)
+        cursor.execute("UPDATE vireceipt_requests SET status = 'accepted'")
+        cursor.execute(migration)
+        cursor.execute("SELECT status FROM vireceipt_requests")
+        assert cursor.fetchone()[0] == "accepted"
+        cursor.execute("SAVEPOINT check_correction")
+        with pytest.raises(DatabaseError) as caught:
+            cursor.execute("UPDATE vireceipt_requests SET correction = '{}'::json")
+        assert caught.value.args[0]["C"] == "23514"
+        cursor.execute("ROLLBACK TO SAVEPOINT check_correction")
+        cursor.execute(f"DROP SCHEMA {schema} CASCADE")

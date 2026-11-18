@@ -7,6 +7,7 @@ import re
 import sys
 from pathlib import Path
 
+from vireceipt.decision import load_threshold
 from vireceipt.extraction import Extractor, extract_images, write_predictions
 
 
@@ -68,27 +69,39 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--extractor", required=True, help="Importable MODULE:FUNCTION adapter")
     parser.add_argument("--out", type=Path, required=True, help="Output prediction JSONL")
     parser.add_argument("--images-root", type=Path, help="Image root; default: manifest directory")
+    parser.add_argument("--threshold-report", type=Path, help="Train/val threshold report JSON")
     parser.add_argument("--overwrite", action="store_true", help="Replace existing predictions")
     args = parser.parse_args(argv)
+    try:
+        threshold = load_threshold(args.threshold_report) if args.threshold_report else None
+    except ValueError as error:
+        print(f"Error: --threshold-report: {error}", file=sys.stderr)
+        return 2
     try:
         images = load_manifest(args.manifest, args.images_root)
         output = args.out.resolve()
         _protect_test_labels(output)
         if output == args.manifest.resolve() or output in images.values():
             raise ValueError("Output cannot replace the manifest or a source image")
+        if args.threshold_report and output == args.threshold_report.resolve():
+            raise ValueError("Output cannot replace the threshold report")
         if output.is_dir() or (output.exists() and not args.overwrite):
             raise ValueError("Output exists; use --overwrite to replace predictions")
         output.parent.mkdir(parents=True, exist_ok=True)
         extractor = _load_extractor(args.extractor)
-        predictions = extract_images(images, extractor)
+        predictions = extract_images(images, extractor, threshold=threshold)
         write_predictions(predictions, output)
     except (OSError, ValueError, UnicodeError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
     failures = sum("error" in prediction.extra for prediction in predictions)
-    print(
-        f"Wrote {len(predictions)} predictions; {failures} extraction errors; all require review."
+    accepted = sum(prediction.decision == "accept" for prediction in predictions)
+    decisions = (
+        f"{accepted} accepted, {len(predictions) - accepted} require review"
+        if accepted
+        else "all require review"
     )
+    print(f"Wrote {len(predictions)} predictions; {failures} extraction errors; {decisions}.")
     return 1 if failures else 0
 
 
