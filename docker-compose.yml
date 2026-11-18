@@ -12,18 +12,22 @@ services:
       interval: 2s
       timeout: 3s
       retries: 15
-    # Publish the API port from the shared network namespace.
-    ports:
-      - "127.0.0.1:8000:8000"
   api:
     build: .
-    # The API can use the existing database code's plain loopback connection.
-    network_mode: service:db
+    ports:
+      - "127.0.0.1:${VIRECEIPT_API_PORT:-8000}:8000"
     depends_on:
       db:
         condition: service_healthy
     environment:
+      VIRECEIPT_DEMO_DB_HOST: db
       VIRECEIPT_DEMO_DB_PASSWORD: ${POSTGRES_PASSWORD:-vireceipt_demo}
+    healthcheck:
+      test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/healthz', timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
 
 volumes:
   postgres-data:

@@ -35,3 +35,34 @@ def test_demo_app_serves_synthetic_prediction(api_png, monkeypatch):
     body = response.json()
     assert body["receipt"]["seller"]["name"] == "synthetic_demo"
     assert body["schema_valid"] and body["decision"] == "review"
+
+
+@pytest.mark.parametrize(
+    ("configured_host", "expected_host", "uses_tls"),
+    [(None, "127.0.0.1", False), ("db", "db", False), ("remote.example", "remote.example", True)],
+)
+def test_demo_app_configures_database_transport(
+    monkeypatch, configured_host, expected_host, uses_tls
+):
+    pytest.importorskip("fastapi")
+
+    from vireceipt import database
+    from vireceipt.demo_extractor import create_demo_app
+
+    monkeypatch.setenv("VIRECEIPT_DEMO_DB_PASSWORD", "demo-password")
+    if configured_host is None:
+        monkeypatch.delenv("VIRECEIPT_DEMO_DB_HOST", raising=False)
+    else:
+        monkeypatch.setenv("VIRECEIPT_DEMO_DB_HOST", configured_host)
+    initialized = []
+    monkeypatch.setattr(database, "init_database", initialized.append)
+
+    create_demo_app()
+
+    (config,) = initialized
+    assert config.host == expected_host
+    tls = config.ssl_context()
+    if uses_tls:
+        assert tls.check_hostname
+    else:
+        assert tls is False
