@@ -78,7 +78,7 @@ photo ──► preprocess (rotate, crop, quality score)
 | FastAPI, PostgreSQL and review UI | `implemented + tested` | Tests cover the API, storage and corrections, including PostgreSQL-backed tests in CI. |
 | n8n workflow template | `implemented + tested` | Static tests check its graph and the FastAPI route contract. |
 | Offline synthetic demo | `implemented + tested` | The synthetic demo runs end to end. |
-| Docker Compose | `implemented` | Built and smoke-tested locally on 2026-11-18 (`/healthz`, `POST /v1/extract` persisted to PostgreSQL, `GET /v1/requests`); see the Z1-02 handoff. CI covers static configuration tests only. |
+| Docker Compose | `implemented` | Configured to be smoke-tested in CI on each push. The smoke checks readiness, a synthetic extraction persisted to PostgreSQL, the saved job in the queue and the metrics endpoint. |
 
 ## Output schema
 
@@ -116,6 +116,11 @@ cannot be read. Example:
     auto-accept rate, accuracy of accepted receipts, share of wrong receipts sent to review;
   - operations: p50/p95 latency, mean cost per receipt.
 - Every report records the git commit, the model, the split, the sample count and the time.
+
+Select a confidence threshold on validation predictions with
+`uv run vireceipt-threshold --split val --gold VAL_LABELS --pred VAL_PREDICTIONS --target-accuracy TARGET --out runs/threshold.json`.
+The report includes the coverage and accuracy at each observed threshold. If none meets the target
+and minimum accepted count, the command still writes the report and exits with status 1.
 
 How to label: [docs/labeling-guide.md](docs/labeling-guide.md). Data layout: [data/README.md](data/README.md).
 
@@ -346,6 +351,7 @@ Read persisted jobs without invoking the model:
 - `GET /v1/requests/{job_id}` returns that metadata, image MIME, the original prediction and
   the current correction (initially null), without image bytes. Timestamps use ISO format.
 - `GET /v1/requests/{job_id}/image` returns the original bytes with their stored image MIME.
+- `GET /v1/metrics` summarizes saved jobs and snapshot latency percentiles. Optional `since` filters by creation time inclusively (ISO 8601, UTC if no offset is given). It returns `window.since` in UTC or `null` for all time, and 503 `storage_unavailable` if storage is unavailable.
 
 Read responses use `Cache-Control: no-store`. A malformed UUID/query gives 422, an unknown UUID
 404, missing storage configuration 503 `storage_not_configured`, and a storage failure 503
