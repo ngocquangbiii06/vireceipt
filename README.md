@@ -35,9 +35,12 @@ and run the offline demo:
 uv run python scripts/demo_offline.py --out runs/synthetic-demo
 ```
 
-The demo generates PNGs, runs a deterministic synthetic extractor through the verifier, and
-evaluates the predictions against synthetic labels. One prediction deliberately has the wrong
-total. The images, predictions and reports are marked `SYNTHETIC_DEMO`.
+The demo generates PNGs and evaluates a synthetic validation batch with fixed confidence scores
+and deliberate total errors. It uses `vireceipt-threshold` to select a threshold at the printed
+accuracy target, then applies that threshold to a separate batch in `new/`. The table shows
+which receipts are accepted or sent to review and why. Look for the
+`SYNTHETIC_DEMO-threshold.json` report in the output directory. All confidence scores come
+from the synthetic demo.
 
 To try the same synthetic extractor over HTTP with a PostgreSQL-backed review queue:
 

@@ -31,7 +31,8 @@ def test_offline_demo_runs_verifier_and_eval(tmp_path):
     assert result.returncode == 0, result.stderr
     assert "SYNTHETIC_DEMO" in result.stdout
 
-    first, mismatch = load_predictions(output / "SYNTHETIC_DEMO-predictions.jsonl")
+    val_predictions = load_predictions(output / "SYNTHETIC_DEMO-predictions.jsonl")
+    first, mismatch = val_predictions[:2]
     assert first.id == "r0001" and first.extra["verification_issues"] == []
     assert mismatch.id == "r0002" and mismatch.decision == "review"
     assert mismatch.extra["schema_valid"]
@@ -39,15 +40,56 @@ def test_offline_demo_runs_verifier_and_eval(tmp_path):
     assert any(issue["code"] == "total" for issue in mismatch.extra["verification_issues"])
 
     gold = load_gold(output / "SYNTHETIC_DEMO-gold.jsonl")
-    assert [row.id for row in gold] == [first.id, mismatch.id]
+    assert [row.id for row in gold] == [row.id for row in val_predictions]
     assert all(row.receipt["total"] == 20000 for row in gold)
     assert all((output / row.image).read_bytes().startswith(b"\x89PNG\r\n\x1a\n") for row in gold)
 
     (report_file,) = output.glob("SYNTHETIC_DEMO-reports/*.json")
     report = json.loads(report_file.read_text(encoding="utf-8"))
     assert report["meta"]["run_name"] == "SYNTHETIC_DEMO" and report["meta"]["split"] == "val"
-    assert report["summary"]["n"] == 2 and report["summary"]["all_correct"] == 1
+    assert report["summary"]["n"] == len(val_predictions)
+    assert report["summary"]["all_correct"] == len(val_predictions) - 2
     assert report_file.with_suffix(".md").is_file()
+
+    threshold_path = output / "SYNTHETIC_DEMO-threshold.json"
+    threshold_report = json.loads(threshold_path.read_text(encoding="utf-8"))
+    assert threshold_report["split"] == "val"
+    assert threshold_report["accepted"] >= 20
+    assert threshold_report["n"] == len(val_predictions)
+    assert threshold_report["accepted_accuracy"] >= threshold_report["target_accuracy"]
+    assert len(threshold_report["curve"]) > 1
+    assert threshold_report["curve"][0]["accepted_accuracy"] < threshold_report["target_accuracy"]
+    assert f"target_accuracy={threshold_report['target_accuracy']:.2f}" in result.stdout
+
+    new_predictions = load_predictions(output / "new" / "SYNTHETIC_DEMO-predictions.jsonl")
+    assert {row.id for row in new_predictions}.isdisjoint(row.id for row in val_predictions)
+    assert {(row.decision, row.extra["decision_reason"]) for row in new_predictions} == {
+        ("accept", "accepted"),
+        ("review", "below_threshold"),
+        ("review", "verification_error"),
+    }
+    (invalid,) = (
+        row for row in new_predictions if row.extra["decision_reason"] == "verification_error"
+    )
+    assert invalid.extra["schema_valid"]
+    assert any(issue["severity"] == "error" for issue in invalid.extra["verification_issues"])
+
+    threshold = threshold_report["threshold"]
+    for row in new_predictions:
+        assert row.extra["threshold"] == threshold
+        assert row.extra["demo"] == "SYNTHETIC_DEMO"
+        assert (
+            row.confidence < threshold
+            if row.extra["decision_reason"] == "below_threshold"
+            else row.confidence >= threshold
+        )
+        assert any(
+            all(
+                part in line.split()
+                for part in (row.id, row.decision, row.extra["decision_reason"])
+            )
+            for line in result.stdout.splitlines()
+        )
 
 
 def test_offline_demo_refuses_existing_directory(tmp_path):

@@ -1,18 +1,27 @@
-"""Run the extraction, verification and evaluation pipeline on synthetic receipts."""
+"""Select a threshold on synthetic validation receipts and apply it to a new batch."""
 
 import argparse
 import json
 import struct
 import zlib
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from vireceipt.decision import load_threshold
 from vireceipt.demo_extractor import extract
 from vireceipt.eval.cli import main as eval_main
+from vireceipt.eval.io import Prediction
+from vireceipt.eval.threshold import main as threshold_main
 from vireceipt.extraction import ExtractionResult, extract_images, write_predictions
 
 MARKER = "SYNTHETIC_DEMO"
-MISMATCH_ID = "r0002"
+TARGET_ACCURACY = 0.95
+VAL_IDS = tuple(f"r{number:04d}" for number in range(1, 23))
+NEW_IDS = ("r0023", "r0024", "r0025")
+TOTAL_MISMATCH_IDS = {"r0002", "r0022"}
+INVALID_DATE_ID = "r0025"
+CONFIDENCE_BY_ID = {"r0002": 0.50, "r0020": 0.80, "r0022": 0.50, "r0024": 0.50}
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -54,14 +63,34 @@ def _write_image(path: Path, record_id: str, receipt: dict[str, Any]) -> None:
 
 
 def _extract_for_demo(image: Path) -> ExtractionResult:
+    record_id = image.stem.removeprefix(f"{MARKER}-")
     result = extract(image)
-    if image.stem == f"{MARKER}-{MISMATCH_ID}":
+    if record_id in TOTAL_MISMATCH_IDS:
         result.receipt["total"] += 10000
-    return result
+    if record_id == INVALID_DATE_ID:
+        result.receipt["issued_at"]["date"] = "2024-02-31"
+    return replace(result, confidence=CONFIDENCE_BY_ID.get(record_id, 0.90))
+
+
+def _generate_images(out: Path, ids: tuple[str, ...]) -> dict[str, Path]:
+    images = {record_id: out / f"{MARKER}-{record_id}.png" for record_id in ids}
+    for record_id, image in images.items():
+        _write_image(image, record_id, extract(image).receipt)
+    return images
+
+
+def _run_batch(
+    images: dict[str, Path], output: Path, *, threshold: float | None = None
+) -> list[Prediction]:
+    predictions = extract_images(images, _extract_for_demo, threshold=threshold)
+    for prediction in predictions:
+        prediction.extra["demo"] = MARKER
+    write_predictions(predictions, output)
+    return predictions
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Generate synthetic files in a fresh output directory and print the eval summary."""
+    """Generate synthetic files in a fresh directory and print the threshold decisions."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True, help="new output directory")
     out = parser.parse_args(argv).out
@@ -74,35 +103,42 @@ def main(argv: list[str] | None = None) -> int:
 
     gold_path = out / f"{MARKER}-gold.jsonl"
     pred_path = out / f"{MARKER}-predictions.jsonl"
-    images = {record_id: out / f"{MARKER}-{record_id}.png" for record_id in ("r0001", MISMATCH_ID)}
+    images = _generate_images(out, VAL_IDS)
     with gold_path.open("w", encoding="utf-8") as stream:
         for record_id, image in images.items():
             receipt = extract(image).receipt
-            _write_image(image, record_id, receipt)
             row = {"id": record_id, "store_id": MARKER, "receipt": receipt, "image": image.name}
             stream.write(json.dumps(row, ensure_ascii=False) + "\n")
+    _run_batch(images, pred_path)
 
-    predictions = extract_images(images, _extract_for_demo)
-    for prediction in predictions:
-        prediction.extra["demo"] = MARKER
-        codes = ", ".join(issue["code"] for issue in prediction.extra["verification_issues"])
-        print(f"{MARKER} {prediction.id} {prediction.decision} ({codes or 'no verifier issues'})")
-    write_predictions(predictions, pred_path)
+    val_args = ["--gold", str(gold_path), "--pred", str(pred_path), "--split", "val"]
+    status = eval_main([*val_args, "--run-name", MARKER, "--out", str(out / f"{MARKER}-reports")])
+    if status:
+        return status
 
-    return eval_main(
-        [
-            "--gold",
-            str(gold_path),
-            "--pred",
-            str(pred_path),
-            "--split",
-            "val",
-            "--run-name",
-            MARKER,
-            "--out",
-            str(out / f"{MARKER}-reports"),
-        ]
+    threshold_path = out / f"{MARKER}-threshold.json"
+    print(f"{MARKER} val threshold selection (target_accuracy={TARGET_ACCURACY:.2f})")
+    status = threshold_main(
+        [*val_args, "--target-accuracy", str(TARGET_ACCURACY), "--out", str(threshold_path)]
     )
+    if status:
+        return status
+
+    new_out = out / "new"
+    new_out.mkdir()
+    predictions = _run_batch(
+        _generate_images(new_out, NEW_IDS),
+        new_out / pred_path.name,
+        threshold=load_threshold(threshold_path),
+    )
+    print(f"\n{MARKER} new batch")
+    print("id     confidence  decision  decision_reason")
+    for prediction in predictions:
+        print(
+            f"{prediction.id}  {prediction.confidence:>10.2f}  "
+            f"{prediction.decision:<8}  {prediction.extra['decision_reason']}"
+        )
+    return 0
 
 
 if __name__ == "__main__":
