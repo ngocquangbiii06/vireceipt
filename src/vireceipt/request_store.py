@@ -2,14 +2,18 @@
 
 import json
 import re
+from collections import Counter
+from collections.abc import Iterable
 from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import date, datetime
+from math import isfinite
 from typing import Any
 from uuid import UUID, uuid4
 
 from vireceipt.database import DatabaseConfig, connection
 from vireceipt.eval.io import Prediction
+from vireceipt.eval.metrics import _percentile
 from vireceipt.request_corrections import prepare_correction
 from vireceipt.verify import Verification
 
@@ -44,6 +48,40 @@ class StoredRequest(RequestSummary):
     image: bytes = field(repr=False)
     prediction: dict[str, Any] = field(repr=False)
     correction: Any = field(repr=False)
+
+
+def summarize_requests(rows: Iterable[tuple[str, dict[str, Any]]]) -> dict[str, Any]:
+    """Aggregate current statuses and metadata from the original predictions."""
+    statuses: Counter[str] = Counter()
+    decisions: Counter[str] = Counter()
+    latencies: list[float] = []
+    schema_invalid = with_error_issues = 0
+    for status, prediction in rows:
+        statuses[status] += 1
+        decision = prediction.get("decision")
+        if isinstance(decision, str):
+            decisions[decision] += 1
+        schema_invalid += prediction.get("schema_valid") is False
+        issues = prediction.get("verification_issues")
+        if isinstance(issues, list) and any(
+            isinstance(issue, dict) and issue.get("severity") == "error" for issue in issues
+        ):
+            with_error_issues += 1
+        latency = prediction.get("latency_ms")
+        if type(latency) is int or (isinstance(latency, float) and isfinite(latency)):
+            latencies.append(latency)
+
+    return {
+        "total": statuses.total(),
+        "by_status": dict(statuses),
+        "by_decision": dict(decisions),
+        "schema_invalid": schema_invalid,
+        "with_error_issues": with_error_issues,
+        "latency_ms": {
+            "p50": _percentile(latencies, 0.5) if latencies else None,
+            "p95": _percentile(latencies, 0.95) if latencies else None,
+        },
+    }
 
 
 class RequestStore:
@@ -176,3 +214,15 @@ class RequestStore:
             )
             rows = cursor.fetchall()
         return [RequestSummary(*row) for row in rows]
+
+    def metrics(self, *, since: datetime | None = None) -> dict[str, Any]:
+        """Summarize jobs created at or after since, including corrected jobs."""
+        where = " WHERE created_at >= %s" if since is not None else ""
+        params = (since,) if since is not None else ()
+        with connection(self.config) as conn, closing(conn.cursor()) as cursor:
+            # Reading JSON as text preserves snapshots with escaped NULs in raw model outputs.
+            cursor.execute(
+                "SELECT status, prediction::text FROM vireceipt_requests" + where, params
+            )
+            rows = cursor.fetchall()
+        return summarize_requests((status, json.loads(prediction)) for status, prediction in rows)

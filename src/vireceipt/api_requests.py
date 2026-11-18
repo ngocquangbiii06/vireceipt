@@ -1,6 +1,6 @@
 """Local review reads and optimistic corrections over persisted extraction jobs."""
 
-from datetime import date
+from datetime import UTC, date, datetime, time
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -28,8 +28,32 @@ class CorrectionBody(BaseModel):
 
 
 def requests_router(store: RequestStore | None, *, today: date | None = None) -> APIRouter:
-    """Build review routes without rerunning the extractor or replacing model snapshots."""
-    router = APIRouter(prefix="/v1/requests")
+    """Build review and metrics routes over the stored model snapshots."""
+    router = APIRouter(prefix="/v1")
+
+    @router.get("/metrics")
+    def metrics(since: str | None = None) -> JSONResponse:
+        start = None
+        if since is not None:
+            try:
+                value = since.upper()
+                start = (
+                    datetime.fromisoformat(value)
+                    if "T" in value
+                    else datetime.combine(date.fromisoformat(value), time.min)
+                )
+                start = (start if start.tzinfo else start.replace(tzinfo=UTC)).astimezone(UTC)
+            except (OverflowError, ValueError):
+                raise HTTPException(422, "invalid_since", headers=_HEADERS) from None
+        if store is None:
+            raise HTTPException(503, "storage_unavailable", headers=_HEADERS)
+        try:
+            summary = store.metrics(since=start)
+        except Exception:
+            raise HTTPException(503, "storage_unavailable", headers=_HEADERS) from None
+        return JSONResponse(
+            {**summary, "window": {"since": start.isoformat() if start else None}}, headers=_HEADERS
+        )
 
     def get_job(job_id: UUID) -> StoredRequest:
         if store is None:
@@ -42,7 +66,7 @@ def requests_router(store: RequestStore | None, *, today: date | None = None) ->
             raise HTTPException(404, "request_not_found")
         return job
 
-    @router.get("")
+    @router.get("/requests")
     def list_requests(
         limit: Annotated[int, Query(ge=1, le=100)] = 50,
         offset: Annotated[int, Query(ge=0)] = 0,
@@ -58,18 +82,18 @@ def requests_router(store: RequestStore | None, *, today: date | None = None) ->
             jsonable_encoder({"items": items, "limit": limit, "offset": offset}), headers=_HEADERS
         )
 
-    @router.get("/{job_id}")
+    @router.get("/requests/{job_id}")
     def detail(job_id: UUID) -> JSONResponse:
         row = vars(get_job(job_id)).copy()
         row.pop("image")
         return JSONResponse(jsonable_encoder(row, sqlalchemy_safe=False), headers=_HEADERS)
 
-    @router.get("/{job_id}/image")
+    @router.get("/requests/{job_id}/image")
     def image(job_id: UUID) -> Response:
         job = get_job(job_id)
         return Response(job.image, media_type=job.image_mime, headers=_HEADERS)
 
-    @router.put("/{job_id}/correction")
+    @router.put("/requests/{job_id}/correction")
     def correct(job_id: UUID, body: CorrectionBody) -> JSONResponse:
         if store is None:
             raise HTTPException(503, "storage_not_configured", headers=_HEADERS)
