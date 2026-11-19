@@ -65,6 +65,30 @@ The [n8n demo](integrations/n8n/#compose-demo) shows how to send an image to the
 webhook and exercise `auto_accepted`, `queued_for_review`, and `needs_attention`. Open
 <http://127.0.0.1:8501>, select the `review` status, edit the queued receipt, and save the correction.
 
+## Measure API overhead
+
+```bash
+docker compose up -d --build --wait
+uv run python scripts/bench_api.py --base-url http://127.0.0.1:8000 --requests 200 --concurrency 1 4 --out runs/bench.json
+```
+
+This benchmark uses a synthetic extractor to measure API and PostgreSQL storage overhead only.
+It makes no claim about OCR or model speed or accuracy. Client latency covers the full HTTP round
+trip, including upload, extraction, verification, decision, and storage. Server percentiles, when
+available, cover only the extractor time recorded for jobs saved during that run's metrics window.
+
+Measured once on one machine (Windows 11, i7-12800H, Docker Desktop, the demo stack above, 200 requests
+per setting after 5 warm-up requests, three repeated runs; synthetic 1x1 PNG):
+
+| Concurrency | Requests/s | Client p50 | Client p95 |
+|---:|---:|---:|---:|
+| 1 | 33-35 | 26-29 ms | 48-49 ms |
+| 4 | 66-73 | 54-59 ms | 72-81 ms |
+
+The extractor itself took about 0.03 ms (server p50), so nearly all of this time is the HTTP round trip
+through Docker Desktop, image storage and the PostgreSQL write. All 1,200 requests across the three runs
+succeeded. These numbers say nothing about OCR or model speed, and they will differ on other machines.
+
 ## Architecture
 
 The diagram shows the target architecture.
