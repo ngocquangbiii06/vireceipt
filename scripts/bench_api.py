@@ -111,7 +111,14 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--requests and --concurrency must be positive and --warmup non-negative")
     try:
         url = urlsplit(args.base_url)
-        if url.scheme not in ("http", "https") or not url.hostname or url.query or url.fragment:
+        if (
+            url.scheme not in ("http", "https")
+            or not url.hostname
+            or url.query
+            or url.fragment
+            or "#" in args.base_url
+            or "?" in args.base_url
+        ):
             raise ValueError("expected an HTTP(S) base URL without a query or fragment")
         _ = url.port  # Validate before opening the output file.
         args.base_url = args.base_url.rstrip("/")

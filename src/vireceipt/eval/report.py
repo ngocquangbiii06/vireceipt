@@ -9,14 +9,26 @@ def git_state() -> dict[str, Any]:
 
     def run(*args: str) -> str | None:
         try:
-            out = subprocess.run(["git", *args], capture_output=True, text=True, check=True)
+            out = subprocess.run(
+                ["git", *args],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                check=True,
+            )
         except (OSError, subprocess.CalledProcessError):
             return None
-        return out.stdout.strip()
+        return (out.stdout or "").strip()
 
     commit = run("rev-parse", "HEAD")
     status = run("status", "--porcelain")
     return {"commit": commit or "unknown", "dirty": bool(status) if status is not None else None}
+
+
+def _cell(value: Any) -> str:
+    """Keep free text inside one Markdown table cell."""
+    return " ".join(str(value or "").split()).replace("\\", "\\\\").replace("|", "\\|")
 
 
 def _pct(x: float | None) -> str:
@@ -36,7 +48,7 @@ def to_markdown(meta: dict[str, Any], s: dict[str, Any]) -> str:
         "",
         "| | |",
         "|---|---|",
-        f"| Model / extractor | {meta.get('model') or '—'} |",
+        f"| Model / extractor | {_cell(meta.get('model')) or '—'} |",
         f"| Split | `{meta['split']}`{' (final run)' if meta.get('final') else ''} |",
         f"| Receipts | {n} |",
         f"| Commit | `{meta['git']['commit']}`{dirty} |",

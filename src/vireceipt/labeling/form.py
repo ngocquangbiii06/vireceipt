@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from vireceipt.eval.io import QUALITY_TAGS
+from vireceipt.filelock import exclusive
 from vireceipt.normalize import norm_text, parse_money
 from vireceipt.schema import validate_receipt
 
@@ -91,7 +92,10 @@ def build_record(values: dict[str, Any]) -> dict[str, Any]:
     errors = validate_receipt(receipt)
     if errors:
         raise ValueError("Nhãn không đúng schema: " + "; ".join(errors))
-    record_id, image, store_id = (_text(values.get(key)) for key in ("id", "image", "store_id"))
+    record_id, store_id = (_text(values.get(key)) for key in ("id", "store_id"))
+    raw_image = values.get("image")
+    # Keep inner spaces: collapsing them would point the label at a different file.
+    image = raw_image.strip() if isinstance(raw_image, str) and raw_image.strip() else None
     if record_id is None or not re.fullmatch(r"r\d{4}", record_id):
         raise ValueError("ID phải là r và 4 chữ số.")
     if image is None or Path(image).is_absolute() or ".." in Path(image).parts:
@@ -156,23 +160,24 @@ def upsert_record(labels_path: str | Path, record: dict[str, Any]) -> None:
     if errors:
         raise ValueError("Nhãn không đúng schema: " + "; ".join(errors))
     path = Path(labels_path)
-    records = _read_labels(path)
-    for index, existing in enumerate(records):
-        if existing["id"] == record["id"]:
-            records[index] = record
-            break
-    else:
-        records.append(record)
-    payload = "".join(
-        json.dumps(row, ensure_ascii=False, allow_nan=False) + "\n" for row in records
-    )
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = None
-    try:
-        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
-            temporary = Path(stream.name)
-            stream.write(payload.encode("utf-8"))
-        os.replace(temporary, path)
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
+    with exclusive(path):  # re-read inside the lock so a concurrent save is never overwritten
+        records = _read_labels(path)
+        for index, existing in enumerate(records):
+            if existing["id"] == record["id"]:
+                records[index] = record
+                break
+        else:
+            records.append(record)
+        payload = "".join(
+            json.dumps(row, ensure_ascii=False, allow_nan=False) + "\n" for row in records
+        )
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+                temporary = Path(stream.name)
+                stream.write(payload.encode("utf-8"))
+            os.replace(temporary, path)
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)

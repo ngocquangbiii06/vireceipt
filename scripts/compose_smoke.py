@@ -51,7 +51,7 @@ def _wait_for_health(base_url: str, timeout: float = 30.0) -> None:
                 == "ok"
             ):
                 return
-        except (OSError, ValueError):
+        except (OSError, ValueError, HTTPException):
             pass
         time.sleep(min(0.25, max(0.0, deadline - time.monotonic())))
     raise TimeoutError("/healthz never reported ready")

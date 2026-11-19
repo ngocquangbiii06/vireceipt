@@ -13,13 +13,13 @@ from vireceipt.eval.io import DataError, load_gold
 DEFAULT_LOCK = Path("locks/test.sha256")
 
 
-def canonical_hash(labels_path: str | Path) -> tuple[str, int]:
+def canonical_hash(labels_path: str | Path, *, content: bytes | None = None) -> tuple[str, int]:
     """SHA-256 of the labels sorted by id and dumped canonically, plus the record count.
 
     Key order, whitespace and line endings do not change the hash; any label value does,
     including the declared source and the image path.
     """
-    records = sorted(load_gold(labels_path), key=lambda r: r.id)
+    records = sorted(load_gold(labels_path, content=content), key=lambda r: r.id)
     h = hashlib.sha256()
     for r in records:
         line = {
@@ -52,13 +52,18 @@ def write_lock(labels_path: str | Path, lock_path: str | Path = DEFAULT_LOCK) ->
     return lock
 
 
-def check_lock(labels_path: str | Path, lock_path: str | Path = DEFAULT_LOCK) -> dict[str, Any]:
+def check_lock(
+    labels_path: str | Path,
+    lock_path: str | Path = DEFAULT_LOCK,
+    *,
+    content: bytes | None = None,
+) -> dict[str, Any]:
     """Return the lock if `labels_path` still matches it; raise DataError otherwise."""
     lock_path = Path(lock_path)
     if not lock_path.exists():
         raise DataError(f"no lock at {lock_path}; run vireceipt-freeze first")
     lock = json.loads(lock_path.read_text(encoding="utf-8"))
-    digest, n = canonical_hash(labels_path)
+    digest, n = canonical_hash(labels_path, content=content)
     if digest != lock["sha256"]:
         raise DataError(
             f"{labels_path} changed since it was frozen on {lock['frozen_at']} "

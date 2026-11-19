@@ -138,3 +138,158 @@ def test_review_app_keeps_open_job_when_queue_shifts(status: str, monkeypatch) -
     assert app.text_area[1].value == "draft A"
     assert Client.calls == [(first, 0, "draft A")]
     assert len(app.error) == 1
+
+
+# --- round 3b: labeling, eval CLI, scripts -------------------------------------------------
+
+
+def test_label_image_path_keeps_inner_spaces(tmp_path: Path) -> None:
+    from vireceipt.labeling import form
+
+    images = tmp_path / "data" / "images"
+    images.mkdir(parents=True)
+    for name in ("a b.png", "a  b.png"):
+        (images / name).write_bytes(_png())
+    label = form.build_record({"id": "r0001", "store_id": "demo", "image": "images/a  b.png"})
+    assert label["image"] == "images/a  b.png"
+    labels = tmp_path / "all.jsonl"
+    labels.write_text(json.dumps(label) + "\n", encoding="utf-8")
+    assert [p.name for p in form.unlabeled_images(images, labels)] == ["a b.png"]
+
+
+def test_concurrent_label_saves_are_all_kept(tmp_path: Path) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    from vireceipt.labeling import form
+
+    labels = tmp_path / "labels" / "all.jsonl"
+
+    def save(number: int) -> None:
+        form.upsert_record(
+            labels,
+            form.build_record(
+                {"id": f"r{number:04}", "store_id": "s", "image": f"images/{number}.png"}
+            ),
+        )
+
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(save, range(1, 17)))
+    ids = [json.loads(line)["id"] for line in labels.read_text(encoding="utf-8").splitlines()]
+    assert sorted(ids) == [f"r{n:04}" for n in range(1, 17)]
+    assert not list(labels.parent.glob("*.lock"))
+
+
+def _eval(gold, pred, out, *extra):
+    from vireceipt.eval import cli
+
+    return cli.main(
+        ["--gold", str(gold), "--pred", str(pred), "--run-name", "demo", "--out", str(out), *extra]
+    )
+
+
+def test_eval_refuses_test_labels_under_another_split(gold_path, pred_path, tmp_path, capsys):
+    labels = tmp_path / "test.jsonl"
+    labels.write_text(gold_path.read_text(encoding="utf-8"), encoding="utf-8")
+    assert _eval(labels, pred_path, tmp_path / "out", "--split", "val") == 1
+    assert "test.jsonl" in capsys.readouterr().err
+    assert not (tmp_path / "out").exists()
+
+
+def test_changing_out_dir_does_not_reset_the_run_once_rule(gold_path, pred_path, tmp_path, capsys):
+    from vireceipt.eval import lock
+
+    lock_file = tmp_path / "test.sha256"
+    lock.write_lock(gold_path, lock_file)
+    args = ("--split", "test", "--final", "--lock", str(lock_file))
+    assert _eval(gold_path, pred_path, tmp_path / "first", *args) == 0
+    assert _eval(gold_path, pred_path, tmp_path / "second", *args) == 1
+    assert "--rerun-reason" in capsys.readouterr().err
+    assert not (tmp_path / "second").exists()
+    assert _eval(gold_path, pred_path, tmp_path / "second", *args, "--rerun-reason", "typo") == 0
+
+
+def test_lock_hash_can_be_computed_from_the_bytes_that_will_be_scored(gold_path, tmp_path):
+    from vireceipt.eval import lock
+
+    labels = tmp_path / "labels.jsonl"  # a copy: the fixture is shared by other tests
+    labels.write_bytes(gold_path.read_bytes())
+    digest, _ = lock.canonical_hash(labels)
+    snapshot = labels.read_bytes()
+    labels.write_text(
+        labels.read_text(encoding="utf-8").replace("08:05", "08:06"), encoding="utf-8"
+    )
+    assert lock.canonical_hash(labels, content=snapshot)[0] == digest
+    assert lock.canonical_hash(labels)[0] != digest
+
+
+def test_two_val_runs_in_the_same_second_keep_both_reports(
+    gold_path, pred_path, tmp_path, monkeypatch
+):
+    from datetime import UTC, datetime
+
+    from vireceipt.eval import cli
+
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 11, 20, tzinfo=UTC)
+
+    monkeypatch.setattr(cli, "datetime", Frozen)
+    for model in ("A", "B"):
+        assert _eval(gold_path, pred_path, tmp_path, "--split", "val", "--model", model) == 0
+    models = sorted(
+        json.loads(p.read_text(encoding="utf-8"))["meta"]["model"]
+        for p in tmp_path.glob("*-demo*-val.json")
+    )
+    assert models == ["A", "B"]
+
+
+def test_git_state_survives_output_that_cannot_be_decoded(monkeypatch):
+    from types import SimpleNamespace
+
+    from vireceipt.eval import report
+
+    monkeypatch.setattr(
+        report.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout=None, returncode=0)
+    )
+    assert report.git_state() == {"commit": "unknown", "dirty": False}
+
+
+def test_markdown_cell_keeps_pipes_inside_the_cell():
+    from vireceipt.eval.report import _cell
+
+    assert _cell("OCR | LLM\nv2") == "OCR \\| LLM v2"
+    assert _cell(None) == ""
+
+
+@pytest.mark.parametrize("url", ["http://127.0.0.1:8000/#", "http://127.0.0.1:8000/?x=1"])
+def test_bench_rejects_urls_with_fragment_markers(url, tmp_path, monkeypatch):
+    import runpy
+
+    script = Path(__file__).resolve().parents[1] / "scripts" / "bench_api.py"
+    monkeypatch.syspath_prepend(str(script.parent))
+    module = runpy.run_path(str(script), run_name="bench_for_test")
+    with pytest.raises(SystemExit) as stop:
+        module["main"](["--base-url", url, "--out", str(tmp_path / "r.json"), "--requests", "1"])
+    assert stop.value.code == 2
+    assert not (tmp_path / "r.json").exists()
+
+
+def test_compose_smoke_retries_a_truncated_health_response(monkeypatch):
+    import runpy
+    from http.client import IncompleteRead
+
+    script = Path(__file__).resolve().parents[1] / "scripts" / "compose_smoke.py"
+    module = runpy.run_path(str(script), run_name="smoke_for_test")
+    calls = []
+
+    def flaky(base_url, path, **kwargs):
+        calls.append(path)
+        if len(calls) == 1:
+            raise IncompleteRead(b'{"status":')
+        return {"status": "ok"}
+
+    wait = module["_wait_for_health"]
+    wait.__globals__["_request_json"] = flaky
+    wait("http://127.0.0.1:8000", timeout=5)
+    assert len(calls) == 2

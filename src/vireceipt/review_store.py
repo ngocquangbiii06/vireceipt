@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from vireceipt.eval.io import QUALITY_TAGS
+from vireceipt.filelock import exclusive
 from vireceipt.review_queue import ReviewItem
 from vireceipt.schema import validate_receipt
 from vireceipt.verify import Verification, verify_receipt
@@ -99,20 +100,21 @@ def save_correction(
         notes=notes,
     )
     _validate_record(record, root)
-    records = load_corrections(root)  # Never overwrite a corrupt candidate-label file.
     report = verify_receipt(record["receipt"], today=today)
-    records[item.id] = record
-    payload = "".join(
-        json.dumps(row, ensure_ascii=False, allow_nan=False) + "\n" for row in records.values()
-    ).encode("utf-8")
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = None
-    try:
-        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
-            temporary = Path(stream.name)
-            stream.write(payload)
-        os.replace(temporary, path)
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
+    with exclusive(path):  # re-read inside the lock so a concurrent save is never overwritten
+        records = load_corrections(root)  # Never overwrite a corrupt candidate-label file.
+        records[item.id] = record
+        payload = "".join(
+            json.dumps(row, ensure_ascii=False, allow_nan=False) + "\n" for row in records.values()
+        ).encode("utf-8")
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+                temporary = Path(stream.name)
+                stream.write(payload)
+            os.replace(temporary, path)
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
     return report
