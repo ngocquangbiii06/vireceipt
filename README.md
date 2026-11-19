@@ -8,10 +8,10 @@ arithmetic and dates, and checks grounding when OCR text is available. By defaul
 threshold, so every prediction goes to `review` with reason `no_threshold`. With a configured
 threshold report, predictions that meet the threshold and pass verification can be marked `accept`.
 
-> **Status: extraction pipeline implemented; no benchmark results yet.** The schema, labeling
-> tools, evaluation harness and a configurable VLM API adapter exist. Every benchmark number
-> that appears in this README later will come from a report in `results/`, with the commit,
-> model version and sample count.
+> **Status: extraction pipeline implemented; synthetic API overhead measured.** The schema,
+> labeling tools, evaluation harness and a configurable VLM API adapter exist. Real-receipt
+> accuracy and model performance remain unmeasured. Future benchmark numbers will come
+> from reports in `results/`, with the commit, model version and sample count.
 
 ## Why this project
 
@@ -175,26 +175,33 @@ How to label: [docs/labeling-guide.md](docs/labeling-guide.md). Data layout: [da
 
 ## Quickstart
 
-PostgreSQL integration tests require an isolated database named `vireceipt_test`.
-Install `uv sync --locked --group api --group storage --group label`, set
-`VIRECEIPT_TEST_DATABASE_URL` to its PostgreSQL connection URL, then run `uv run pytest -rs`.
-Without that variable DB tests skip; `-rs` lists the reasons. Use a dedicated test database.
+Install the API, storage and labeling groups to cover the test suite's optional dependencies.
 
 ```bash
-uv sync
-# Optional CPU OCR baseline (downloads dependencies; first use also downloads model weights)
-# uv sync --group ocr
+uv sync --locked --inexact --group api --group storage --group label
 uv run pytest
-uv run ruff check . && uv run ruff format --check .
+uv run ruff check .
+uv run ruff format --check .
 uv run vireceipt-check-labels tests/fixtures/gold.jsonl
-uv run --group label streamlit run src/vireceipt/labeling/app.py -- --data data
 uv run vireceipt-extract --help
 uv run vireceipt-sft-data --help
 
-# score predictions against labels (fixtures shown; real data lives in data/, not in git)
-uv run vireceipt-eval --gold tests/fixtures/gold.jsonl --pred tests/fixtures/pred.jsonl \
-    --split val --run-name demo --out results/
+# Score the fixtures and write the example report to runs/.
+uv run vireceipt-eval --gold tests/fixtures/gold.jsonl --pred tests/fixtures/pred.jsonl --split val --run-name demo --out runs/eval
 ```
+
+PostgreSQL integration tests require an isolated database named `vireceipt_test`. Set
+`VIRECEIPT_TEST_DATABASE_URL` to its connection URL and run `uv run pytest -rs`.
+Without that variable, database tests skip. Use `-rs` to see skip reasons.
+
+To label your own receipt images in `data/images/`, start the app separately:
+
+```bash
+uv run --group label streamlit run src/vireceipt/labeling/app.py -- --data data
+```
+
+See [Running an extraction adapter](#running-an-extraction-adapter) for the optional CPU OCR
+baseline. Setup downloads dependencies and first use downloads model weights.
 
 Prediction files are JSON Lines, one object per receipt:
 
@@ -269,7 +276,7 @@ Text checks preserve Vietnamese accents and word boundaries; numbers, dates, tim
 numbers allow common printed formats. Null fields and contract constants need no evidence.
 Presence does not prove field alignment or OCR/model correctness: a value can occur elsewhere,
 and unsupported printing formats can cause warnings. An empty issue list is not proof of
-correctness. A measured acceptance policy is still needed; all current outputs require review.
+correctness. A run without a configured threshold sends every prediction to review.
 
 For the built-in VLM adapter, configure a vision model on a compatible endpoint (PowerShell):
 
@@ -358,6 +365,13 @@ uv sync --group api
 $env:VIRECEIPT_API_BACKEND = "vlm" # or "ocr-llm" (also needs --group ocr)
 # Configure the corresponding VIRECEIPT_VLM_* or VIRECEIPT_LLM_* variables shown above.
 uv run --group api uvicorn vireceipt.api:create_app --factory --host 127.0.0.1 --workers 1
+```
+
+The model server and the extraction API need separate ports when both run locally. If port 8000
+is already in use, pass `--port` to Uvicorn with a free port and use it in the curl and HTTP
+review app URLs. Send a request from a second terminal:
+
+```powershell
 curl.exe "http://127.0.0.1:8000/v1/extract?receipt_id=r0001" `
     -H "Content-Type: image/png" --data-binary "@data/images/r0001.png"
 ```
@@ -492,3 +506,26 @@ its licence in `THIRD_PARTY.md`.
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+## Verified commands
+
+Verified on Windows on 2026-11-19 with an existing `.venv`, `UV_OFFLINE=1` and `UV_NO_SYNC=1`.
+
+```text
+uv sync --locked --inexact --group api --group storage --group label
+uv run python scripts/demo_offline.py --out runs/synthetic-demo
+uv run pytest --basetemp .venv/pytest-z6-02-final -o cache_dir=.venv/pytest-cache-z6-02
+uv run pytest -rs --basetemp .venv/pytest-z6-02-reasons -o cache_dir=.venv/pytest-cache-z6-02-reasons
+uv run ruff check .
+uv run ruff format --check .
+uv run vireceipt-check-labels tests/fixtures/gold.jsonl
+uv run vireceipt-extract --help
+uv run vireceipt-sft-data --help
+uv run vireceipt-eval --gold tests/fixtures/gold.jsonl --pred tests/fixtures/pred.jsonl --split val --run-name demo --out runs/eval
+```
+
+The local API also started with the `vlm` backend selected and returned HTTP 200 from `/healthz`:
+
+```text
+uv run --group api uvicorn vireceipt.api:create_app --factory --host 127.0.0.1 --workers 1 --port 18019
+```

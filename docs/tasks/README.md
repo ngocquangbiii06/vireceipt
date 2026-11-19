@@ -136,3 +136,4 @@ Nhánh `wave/Z6`.
 | Mã | Việc | Người làm | Phụ thuộc | Trạng thái |
 |---|---|---|---|---|
 | [Z6-01](Z6-01.md) | Benchmark API với extractor tổng hợp | Codex | Z1-02, Z2-02 | review |
+| [Z6-02](Z6-02.md) | Kiểm chứng lệnh trong README | Codex | — | review |
