@@ -151,3 +151,43 @@ def test_labeling_form_quality_must_be_distinct_hashable_known_tags(receipt, qua
     form = dict(id="r0001", image="images/a.jpg", store_id="shop", quality=quality)
     with pytest.raises(ValueError):
         build_record(form)
+
+
+def test_item_scoring_ignores_quantity_and_unit_price_as_documented(receipt):
+    from vireceipt.eval.metrics import score_receipt
+
+    gold = GoldRecord("r0001", "shop", receipt)
+    wrong_qty = deepcopy(receipt)
+    wrong_qty["items"][0]["quantity"] = 99
+    wrong_qty["items"][0]["unit_price"] = 1
+    result = score_receipt(gold, Prediction("r0001", wrong_qty))
+    # Documented limit (README, Evaluation protocol): only name and amount decide a match.
+    assert result.items_tp == result.items_gold == result.items_pred
+
+
+@pytest.mark.parametrize(
+    ("gold_name", "pred_name", "gold_amount", "pred_amount", "matched"),
+    [
+        ("Sữa tươi", "Sữa tươi", 100, 100, True),
+        ("Sữa tươi", "sữa  tươi!", 100, 100, True),
+        ("Sữa tươi", "Sữa tươi", 100, 101, False),
+        ("Sữa tươi", "Sua tuoi", 100, 100, False),
+        ("Sữa tươi", "Bánh mì", 100, 100, False),
+        ("Sữa tươi", "Sữa tươi", None, 5, True),
+    ],
+)
+def test_item_matching_boundaries(gold_name, pred_name, gold_amount, pred_amount, matched):
+    from vireceipt.eval.metrics import match_items
+
+    gold = [{"name": gold_name, "quantity": 1, "unit_price": None, "amount": gold_amount}]
+    pred = [{"name": pred_name, "quantity": 1, "unit_price": None, "amount": pred_amount}]
+    assert match_items(gold, pred) == (1 if matched else 0)
+
+
+def test_matching_is_one_to_one():
+    from vireceipt.eval.metrics import match_items
+
+    item = {"name": "Kẹo", "quantity": 1, "unit_price": None, "amount": 5}
+    assert match_items([item, item], [item]) == 1
+    assert match_items([item], [item, item]) == 1
+    assert match_items([item, item], [item, item]) == 2

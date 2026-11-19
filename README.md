@@ -147,7 +147,8 @@ cannot be read. Example:
   `--final` is passed, and no earlier test report exists (or a re-run reason is recorded).
 - **Metrics** (`src/vireceipt/eval/metrics.py`):
   - per field: accuracy, wrong, missed, hallucinated (value predicted where the receipt has none);
-  - line items: precision, recall, F1 (name similarity ≥ 0.8 and the same amount);
+  - line items: precision, recall, F1 (name similarity ≥ 0.8 and the same amount). A line's
+    `quantity` and `unit_price` are **not** compared, so "all-fields-correct" does not certify them;
   - per receipt: valid JSON rate, all-fields-correct rate, results by photo quality;
   - abstention: all-correct rate among the most confident 100/90/80/70/50% of receipts,
     auto-accept rate, accuracy of accepted receipts, share of wrong receipts sent to review;
