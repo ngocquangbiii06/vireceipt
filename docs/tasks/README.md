@@ -118,3 +118,12 @@ Nhánh `wave/Z3` nối từ `wave/Z2`.
 | [Z3-02](Z3-02.md) | Demo offline thể hiện vòng ngưỡng | Codex | Z1-03, Z2-01, Z3-01 | review |
 | [Z3-03](Z3-03.md) | n8n: nhánh tự chấp nhận | Codex | Z1-01, Z3-01 | review |
 | [Z3-04](Z3-04.md) | n8n chạy bằng một lệnh Compose, đủ ba nhánh | Codex | Z1-02, Z3-01, Z3-03 | review |
+
+## Đợt Z4 — người duyệt trong vòng tự động (Claude lập 2026-11-19 theo ủy quyền của chủ repo)
+
+Nhánh `wave/Z4` nối từ `wave/Z3`.
+
+| Mã | Việc | Người làm | Phụ thuộc | Trạng thái |
+|---|---|---|---|---|
+| [Z4-01](Z4-01.md) | Giao diện review trong stack `automation` | Codex | Z3-04 | todo |
+| [Z4-02](Z4-02.md) | Smoke test n8n ba nhánh, chạy trong CI | Codex | Z3-04, Z2-03 | todo |
