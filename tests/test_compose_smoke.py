@@ -1,6 +1,7 @@
 import json
 import runpy
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -27,13 +28,25 @@ def webhook():
     starting_up = set()
 
     class Handler(BaseHTTPRequestHandler):
-        def reply(self, status, body):
+        def reply(self, status, body, byte_delay=0, chunked=False):
             payload = json.dumps(body).encode() if isinstance(body, dict) else body
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(payload)))
+            if chunked:
+                self.send_header("Transfer-Encoding", "chunked")
+                payload = b"0\r\nX-Trailer: " + payload + b"\r\n\r\n"
+            else:
+                self.send_header("Content-Length", str(len(payload)))
             self.end_headers()
-            self.wfile.write(payload)
+            if not byte_delay:
+                self.wfile.write(payload)
+                return
+            try:
+                for byte in payload:
+                    self.wfile.write(bytes([byte]))
+                    time.sleep(byte_delay)
+            except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
+                pass
 
         def do_GET(self):
             requests.append(self.path)
@@ -169,3 +182,34 @@ def test_n8n_smoke_retries_while_n8n_is_still_starting_up(webhook, capsys):
     assert json.loads(capsys.readouterr().out) == RESPONSES
     first_webhook = "/webhook/vireceipt-intake?receipt_id=r0002"
     assert requests.count(first_webhook) == 2
+
+
+@pytest.mark.parametrize("receipt_id", ["r0002", "r0001"])
+@pytest.mark.parametrize("job_id", [None, "", 42])
+def test_n8n_smoke_requires_a_nonempty_job_id(webhook, receipt_id, job_id, capsys):
+    base_url, responses, _, _, _ = webhook
+    body = {**responses[receipt_id][1], "job_id": job_id}
+    responses[receipt_id] = 200, body
+    main = runpy.run_path(str(SCRIPT))["main"]
+
+    assert main(["--n8n-url", base_url]) == 1
+    error = capsys.readouterr().err
+    assert f"receipt_id={receipt_id}" in error
+    assert "expected a non-empty string job_id" in error
+    assert json.dumps(body) in error
+
+
+@pytest.mark.parametrize("status,chunked", [(200, False), (404, False), (200, True)])
+def test_n8n_smoke_deadline_includes_a_slow_response_body(
+    webhook, status, chunked, monkeypatch, capsys
+):
+    base_url, responses, _, _, _ = webhook
+    responses["r0002"] = status, responses["r0002"][1], 0.01, chunked
+    main = runpy.run_path(str(SCRIPT))["main"]
+    monkeypatch.setitem(main.__globals__, "N8N_WEBHOOK_TIMEOUT", 0.3)
+
+    started = time.monotonic()
+    assert main(["--n8n-url", base_url]) == 1
+    error = capsys.readouterr().err
+    assert "receipt_id=r0002: timed out reading webhook body" in error
+    assert time.monotonic() - started < 1

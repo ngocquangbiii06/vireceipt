@@ -6,6 +6,10 @@ import struct
 import sys
 import time
 import zlib
+from contextlib import suppress
+from http.client import HTTPException, HTTPResponse
+from socket import SHUT_RD
+from threading import Event, Timer
 from typing import Any
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -53,27 +57,68 @@ def _wait_for_health(base_url: str, timeout: float = 30.0) -> None:
     raise TimeoutError("/healthz never reported ready")
 
 
+def _read_webhook_body(response: HTTPResponse, deadline: float) -> str:
+    timeout_message = "timed out reading webhook body"
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError(timeout_message)
+
+    interrupted = Event()
+    # A chunked response can block inside read1 while reading framing or trailers.
+    # urllib has no public API for interrupting that read on its response socket.
+    connection = response.fp.raw._sock
+
+    def interrupt_read() -> None:
+        interrupted.set()
+        with suppress(OSError):
+            connection.shutdown(SHUT_RD)
+
+    timer = Timer(remaining, interrupt_read)
+    timer.daemon = True
+    timer.start()
+    body = bytearray()
+    try:
+        while not interrupted.is_set() and time.monotonic() < deadline:
+            chunk = response.read1(4096)
+            if not chunk:
+                break
+            body.extend(chunk)
+    except (OSError, HTTPException) as error:
+        if interrupted.is_set() or time.monotonic() >= deadline or isinstance(error, TimeoutError):
+            raise TimeoutError(timeout_message) from error
+        raise
+    finally:
+        timer.cancel()
+
+    if interrupted.is_set() or time.monotonic() >= deadline:
+        raise TimeoutError(timeout_message)
+    if response.length:
+        raise ValueError("incomplete webhook body")
+    return body.decode("utf-8", errors="replace")
+
+
 def _post_webhook(url: str, png: bytes, deadline: float) -> str:
     request = Request(url, data=png, headers={"Content-Type": "image/png"})
-    last_404 = None
+    last_retry = None
     while (remaining := deadline - time.monotonic()) > 0:
         try:
-            with urlopen(request, timeout=min(remaining, 5.0)) as response:
-                text = response.read().decode("utf-8", errors="replace")
+            response = urlopen(request, timeout=min(remaining, 5.0))
+        except HTTPError as error:
+            with error:
+                detail = f"HTTP {error.code}: {_read_webhook_body(error.fp, deadline)}"
+            if error.code != 404:
+                raise ValueError(detail) from error
+            last_retry = detail
+        else:
+            with response:
+                text = _read_webhook_body(response, deadline)
             if "n8n is starting up" not in text:
                 return text
             # /healthz can turn green before the webhook routes are served.
-            last_404 = f"n8n still starting: {text!r}"
-            time.sleep(min(0.25, max(0.0, deadline - time.monotonic())))
-            continue
-        except HTTPError as error:
-            with error:
-                detail = f"HTTP {error.code}: {error.read().decode('utf-8', errors='replace')}"
-            if error.code != 404:
-                raise ValueError(detail) from error
-            last_404 = detail
-            time.sleep(min(0.25, max(0.0, deadline - time.monotonic())))
-    raise TimeoutError(last_404 or "webhook deadline expired")
+            last_retry = f"n8n still starting: {text!r}"
+        time.sleep(min(0.25, max(0.0, deadline - time.monotonic())))
+    message = "webhook deadline expired"
+    raise TimeoutError(f"{message}; last response: {last_retry}" if last_retry else message)
 
 
 def _check_n8n(base_url: str) -> dict[str, dict[str, Any]]:
@@ -90,6 +135,8 @@ def _check_n8n(base_url: str) -> dict[str, dict[str, Any]]:
         path = f"/webhook/vireceipt-intake?receipt_id={receipt_id}"
         try:
             raw = _post_webhook(base_url + path, png, deadline)
+        except TimeoutError as error:
+            raise TimeoutError(f"{path}: {error}") from error
         except (OSError, ValueError) as error:
             raise ValueError(f"{path}: {error}") from error
         try:
@@ -102,6 +149,9 @@ def _check_n8n(base_url: str) -> dict[str, dict[str, Any]]:
             key not in body or body[key] != value for key, value in expected.items()
         ):
             raise ValueError(f"{path} expected {json.dumps(expected)}, got {raw}")
+        job_id = body.get("job_id")
+        if receipt_id != "bad" and (not isinstance(job_id, str) or not job_id):
+            raise ValueError(f"{path} expected a non-empty string job_id, got {raw}")
         results[receipt_id] = {key: body.get(key) for key in ("route", "decision_reason", "job_id")}
     return results
 

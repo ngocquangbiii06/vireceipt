@@ -12,7 +12,7 @@ def _reject_constant(value: str) -> Never:
 
 
 def load_threshold(path: Path) -> float | None:
-    """Read the selected threshold from a train or validation report."""
+    """Read the selected threshold from a train or validation report, with or without scope."""
     try:
         path = path.resolve()
     except (OSError, RuntimeError, ValueError):

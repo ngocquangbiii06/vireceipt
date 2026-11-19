@@ -5,6 +5,7 @@ import hashlib
 import json
 import sys
 from collections import Counter
+from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TypedDict
@@ -45,11 +46,6 @@ def _curve(results: list[ReceiptResult]) -> list[ThresholdPoint]:
     return points[::-1]
 
 
-def _sha256(path: Path) -> str:
-    with path.open("rb") as file:
-        return hashlib.file_digest(file, "sha256").hexdigest()
-
-
 def main(argv: list[str] | None = None) -> int:
     """Write a threshold report and return the CLI exit status."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -68,14 +64,32 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--min-accepted must be positive")
 
     try:
+        resolved = {}
         for path in (args.gold, args.pred, args.out):
+            resolved[path] = path.resolve()
             if (
                 path.name.casefold() == "test.jsonl"
-                or path.resolve().name.casefold() == "test.jsonl"
+                or resolved[path].name.casefold() == "test.jsonl"
             ):
                 parser.error("test.jsonl cannot be used for threshold selection")
 
-        results = score_all(load_gold(args.gold), load_predictions(args.pred))
+        out = resolved[args.out]
+        for option, source in (("--gold", resolved[args.gold]), ("--pred", resolved[args.pred])):
+            same_file = out == source
+            if not same_file:
+                with suppress(FileNotFoundError):
+                    same_file = out.samefile(source)
+            if same_file:
+                parser.error(f"--out must not refer to the same file as {option}")
+
+        gold_bytes = args.gold.read_bytes()
+        pred_bytes = (
+            gold_bytes if resolved[args.pred] == resolved[args.gold] else args.pred.read_bytes()
+        )
+        results = score_all(
+            load_gold(args.gold, content=gold_bytes),
+            load_predictions(args.pred, content=pred_bytes),
+        )
         curve = _curve(results)
         selected = next(
             (
@@ -93,13 +107,19 @@ def main(argv: list[str] | None = None) -> int:
             "coverage": 0.0,
             "accepted_accuracy": None,
             **(selected or {}),
+            "scope": (
+                "At each threshold, the measured set includes all predictions with "
+                "confidence >= threshold. Verifier and grounding gates can only remove "
+                "predictions from that set, so accepted_accuracy does not guarantee final "
+                "accept accuracy."
+            ),
             "target_accuracy": args.target_accuracy,
             "min_accepted": args.min_accepted,
             "n": len(results),
             "curve": curve,
             "split": args.split,
-            "gold_sha256": _sha256(args.gold),
-            "pred_sha256": _sha256(args.pred),
+            "gold_sha256": hashlib.sha256(gold_bytes).hexdigest(),
+            "pred_sha256": hashlib.sha256(pred_bytes).hexdigest(),
             "git_commit": None if git_commit == "unknown" else git_commit,
             "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
         }

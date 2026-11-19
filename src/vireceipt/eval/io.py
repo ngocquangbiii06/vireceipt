@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import dataclass, field
+from io import BytesIO, TextIOWrapper
 from pathlib import Path
 from typing import Any
 
@@ -36,9 +37,14 @@ class Prediction:
     extra: dict[str, Any] = field(default_factory=dict)
 
 
-def _read_jsonl(path: Path) -> list[tuple[int, dict[str, Any]]]:
+def _read_jsonl(path: Path, content: bytes | None) -> list[tuple[int, dict[str, Any]]]:
     rows = []
-    with path.open(encoding="utf-8") as f:
+    stream = (
+        path.open(encoding="utf-8")
+        if content is None
+        else TextIOWrapper(BytesIO(content), encoding="utf-8")
+    )
+    with stream as f:
         for lineno, line in enumerate(f, start=1):
             if not line.strip():
                 continue
@@ -52,11 +58,11 @@ def _read_jsonl(path: Path) -> list[tuple[int, dict[str, Any]]]:
     return rows
 
 
-def load_gold(path: str | Path) -> list[GoldRecord]:
-    """Load and validate a labels file. Raises DataError with the line number on any problem."""
+def load_gold(path: str | Path, *, content: bytes | None = None) -> list[GoldRecord]:
+    """Validate labels from the file or supplied bytes, reporting errors against path."""
     path = Path(path)
     records, seen = [], set()
-    for lineno, obj in _read_jsonl(path):
+    for lineno, obj in _read_jsonl(path, content):
         where = f"{path}:{lineno}"
         for key in ("id", "store_id", "receipt"):
             if key not in obj:
@@ -86,12 +92,12 @@ def load_gold(path: str | Path) -> list[GoldRecord]:
     return records
 
 
-def load_predictions(path: str | Path) -> list[Prediction]:
-    """Load a predictions file. The receipt itself is not validated here (that is a metric)."""
+def load_predictions(path: str | Path, *, content: bytes | None = None) -> list[Prediction]:
+    """Load predictions from the file or supplied bytes without validating receipts."""
     path = Path(path)
     preds, seen = [], set()
     known = {"id", "receipt", "confidence", "decision", "latency_ms", "cost_usd"}
-    for lineno, obj in _read_jsonl(path):
+    for lineno, obj in _read_jsonl(path, content):
         where = f"{path}:{lineno}"
         if "id" not in obj or "receipt" not in obj:
             raise DataError(f"{where}: each prediction needs 'id' and 'receipt'")

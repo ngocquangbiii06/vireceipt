@@ -4,8 +4,9 @@ Vietnamese receipt extraction that checks its own output and says when it is not
 
 ViReceipt reads a phone photo of a Vietnamese retail receipt and returns structured JSON
 (seller, date, line items, subtotal, discount, VAT, total). The verifier checks the schema,
-arithmetic and dates, and checks grounding when OCR text is available. The extraction pipeline
-sends every prediction to human review.
+arithmetic and dates, and checks grounding when OCR text is available. By default there is no
+threshold, so every prediction goes to `review` with reason `no_threshold`. With a configured
+threshold report, predictions that meet the threshold and pass verification can be marked `accept`.
 
 > **Status: extraction pipeline implemented; no benchmark results yet.** The schema, labeling
 > tools, evaluation harness and a configurable VLM API adapter exist. Every benchmark number
@@ -16,9 +17,9 @@ sends every prediction to human review.
 
 Reading receipts is not new (see the MC-OCR 2021 challenge). What this project adds:
 
-1. **Abstention with a measured guarantee.** The goal is a statement a business can use:
-   "at the chosen threshold the system accepts X% of receipts on its own, and Y% of those are
-   fully correct; the rest go to review." The threshold is chosen on `val`, reported on `test`.
+1. **Measured abstention.** The goal is to measure the share of receipts automatically accepted
+   and the accuracy of those final decisions. The threshold is chosen on `val`, and the full
+   decision pipeline is evaluated on `test`.
 2. **A real-world test set.** The plan is to photograph 100+ receipts, split them by store,
    and freeze the test split for a **single** final run.
 3. **Cost and latency next to accuracy.** A fine-tuned ~2B vision-language model is compared
@@ -134,13 +135,17 @@ Select a confidence threshold on validation predictions with
 The report includes the coverage and accuracy at each observed threshold. If none meets the target
 and minimum accepted count, the command still writes the report and exits with status 1.
 
+The report's `scope` describes the measured set at each threshold: all predictions with
+confidence at or above that threshold. The verifier and grounding gates can only shrink that
+set, so the report's `accepted_accuracy` does not guarantee accuracy among final `accept` decisions.
+
 Enable auto-accept with `--threshold-report runs/threshold.json` for `vireceipt-extract` or set
 `VIRECEIPT_THRESHOLD_REPORT` to the report path before starting the API. Invalid reports,
 including `test` reports, cause CLI exit code 2 or prevent API startup. An absent report or a
-null threshold keeps every prediction in `review`. With a numeric threshold, predictions
-include the threshold used and the decision reason. Acceptance requires confidence at or above
-the threshold, a valid schema, no extraction or verification errors, and OCR support for all
-checked fields. No threshold has been selected on real receipt data yet.
+null threshold keeps every prediction in `review` with reason `no_threshold`. With a numeric
+threshold, predictions include the threshold used and the decision reason. Acceptance requires
+confidence at or above the threshold, a valid schema, no extraction or verification errors, and OCR
+support for all checked fields. No threshold has been selected on real receipt data yet.
 
 How to label: [docs/labeling-guide.md](docs/labeling-guide.md). Data layout: [data/README.md](data/README.md).
 
@@ -218,8 +223,10 @@ The manifest accepts only unique IDs (`r` plus four digits) and relative image p
 are rejected. `--overwrite` is required to replace an existing prediction file. The manifest,
 source images and frozen `data/labels/test.jsonl` cannot be overwritten.
 
-The default decision is `review` with reason `no_threshold`. Missing confidence/cost stays `null`;
-latency measures the adapter call. Schema-invalid JSON is retained with `schema_valid: false`.
+By default there is no threshold, so every prediction goes to `review` with reason `no_threshold`.
+Configure a threshold report to enable `accept` for predictions that meet the threshold and pass
+verification. Missing confidence and cost stay `null`. Latency measures the adapter call.
+Schema-invalid JSON is retained with `schema_valid: false`.
 An adapter failure produces a null receipt and an error code; later images still run, the
 output is written atomically, and the CLI exits with code 1. A schema-invalid output alone
 does not change the exit code. Score the resulting JSONL with `vireceipt-eval` as above.

@@ -13,6 +13,17 @@ WITH_WARNING = Verification(True, (Issue("date", "warning", "old date"),))
 UNGROUNDED = Verification(True, (), GroundingResult(True, ("total",)))
 
 
+def test_readme_describes_default_review_and_configured_accept():
+    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+    intro = readme.split("> **Status:", 1)[0]
+    decision = readme.split("source images and frozen `data/labels/test.jsonl`", 1)[1].split(
+        "Score the resulting JSONL", 1
+    )[0]
+    for passage in (intro, decision):
+        assert "`review`" in passage and "`no_threshold`" in passage
+        assert "threshold report" in passage and "`accept`" in passage
+
+
 @pytest.mark.parametrize(
     "threshold,confidence,verification,error,expected",
     [
