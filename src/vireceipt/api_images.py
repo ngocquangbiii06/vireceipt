@@ -7,6 +7,7 @@ from PIL import Image
 
 MAX_BYTES = 10 * 1024 * 1024
 MAX_PIXELS = 25_000_000
+_PNG_IEND = b"\x00\x00\x00\x00IEND\xaeB`\x82"
 _FORMATS = {"image/jpeg": ("JPEG", ".jpg"), "image/png": ("PNG", ".png")}
 
 
@@ -41,6 +42,8 @@ def validate_image(payload: bytes, content_type: str) -> str:
                 image.verify()
             with Image.open(io.BytesIO(payload)) as image:
                 image.load()
+            if expected == "PNG" and not payload.rstrip(b"\x00").endswith(_PNG_IEND):
+                raise UploadError(422, "invalid_image")
     except UploadError:
         raise
     except (Image.DecompressionBombError, Image.DecompressionBombWarning) as error:

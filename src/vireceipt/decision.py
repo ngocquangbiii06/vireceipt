@@ -1,6 +1,7 @@
 """Threshold report validation and extraction decisions."""
 
 import json
+import math
 from pathlib import Path
 from typing import Literal, Never
 
@@ -45,6 +46,13 @@ def decide(
     """Return the decision and the first applicable reason."""
     if threshold is None:
         return "review", "no_threshold"
+    if (
+        isinstance(threshold, bool)
+        or not isinstance(threshold, int | float)
+        or not math.isfinite(threshold)
+        or not 0 <= threshold <= 1
+    ):
+        return "review", "invalid_threshold"
     if (
         error is not None
         or not verification.schema_valid

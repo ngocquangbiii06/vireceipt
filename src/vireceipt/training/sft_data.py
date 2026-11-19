@@ -51,6 +51,8 @@ def main(argv: list[str] | None = None) -> int:
                 or path.resolve().name.casefold() == "test.jsonl"
             ):
                 raise ValueError("test.jsonl is reserved for final evaluation")
+        if args.labels.name.casefold() == "all.jsonl":
+            raise ValueError("all.jsonl contains test records; export train/val label files only")
         source, output, root = args.labels.resolve(), args.out.resolve(), args.images_root.resolve()
         if output == source:
             raise ValueError("Output cannot replace source labels")

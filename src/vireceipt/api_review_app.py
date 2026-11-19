@@ -40,9 +40,11 @@ def main(argv: list[str] | None = None) -> None:
     if not job_ids:
         st.info("Không có job trong trang này. Có thể đổi trang hoặc trạng thái.")
         st.stop()
-    job_id = st.sidebar.selectbox(
-        "Job cần review", job_ids, key=f"{client.base_url}|{status}|{page}|job"
-    )
+    job_key = f"{client.base_url}|{status}|{page}|job"
+    chosen = st.session_state.get(job_key)
+    if chosen is not None and chosen not in job_ids:
+        job_ids = [chosen, *job_ids]  # Keep the open job (and its draft) when the queue shifts.
+    job_id = st.sidebar.selectbox("Job cần review", job_ids, key=job_key)
     snapshot_key = (client.base_url, job_id)
     if st.button("Đọc lại bản mới"):
         st.session_state.pop("api_review_snapshot", None)

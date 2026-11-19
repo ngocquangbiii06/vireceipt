@@ -37,11 +37,23 @@ def _finite_float(value: str) -> float:
     return parsed
 
 
+def _no_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    keys = [key for key, _ in pairs]
+    if len(set(keys)) != len(keys):
+        raise ValueError("Duplicate JSON object key")
+    return dict(pairs)
+
+
 def parse_receipt(text: str) -> Any:
     """Parse a complete JSON answer, retaining raw text when it cannot be parsed."""
     fenced = re.fullmatch(r"\s*```(?:json)?\s*\n(.*?)\n```\s*", text, re.DOTALL | re.IGNORECASE)
     candidate = fenced.group(1) if fenced else text
     try:
-        return json.loads(candidate, parse_constant=_reject_constant, parse_float=_finite_float)
+        return json.loads(
+            candidate,
+            parse_constant=_reject_constant,
+            parse_float=_finite_float,
+            object_pairs_hook=_no_duplicate_keys,
+        )
     except (ValueError, RecursionError):
         return text

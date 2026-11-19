@@ -48,6 +48,7 @@ def _validate_record(record: Any, root: Path) -> None:
         not isinstance(quality, list)
         or not quality
         or any(not isinstance(tag, str) or tag not in QUALITY_TAGS for tag in quality)
+        or len(set(quality)) != len(quality)
     ):
         raise ValueError("Choose at least one known quality tag")
     if not isinstance(record.get("notes", ""), str):
