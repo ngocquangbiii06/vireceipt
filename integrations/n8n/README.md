@@ -16,21 +16,42 @@ change `VIRECEIPT_N8N_PORT` from 5678, use that port in the webhook URLs below.
 
 Generate the PNG with `uv run python scripts/demo_offline.py --out runs/synthetic-demo`
 if you have yet to run the offline demo. Send the same PNG with different receipt IDs to
-see all three routes.
+see all three routes and review the queued receipt.
+
+1. Send `r0002` to exercise `auto_accepted`.
+
+   ```bash
+   curl -H 'Content-Type: image/png' --data-binary @runs/synthetic-demo/SYNTHETIC_DEMO-r0002.png \
+     'http://127.0.0.1:5678/webhook/vireceipt-intake?receipt_id=r0002'
+   ```
+
+2. Send `r0001` to exercise `queued_for_review`.
+
+   ```bash
+   curl -H 'Content-Type: image/png' --data-binary @runs/synthetic-demo/SYNTHETIC_DEMO-r0002.png \
+     'http://127.0.0.1:5678/webhook/vireceipt-intake?receipt_id=r0001'
+   ```
+
+3. Send `bad` to exercise `needs_attention`.
+
+   ```bash
+   curl -H 'Content-Type: image/png' --data-binary @runs/synthetic-demo/SYNTHETIC_DEMO-r0002.png \
+     'http://127.0.0.1:5678/webhook/vireceipt-intake?receipt_id=bad'
+   ```
+
+4. Open <http://127.0.0.1:8501>, select the `review` status, and choose the `job_id` from step 2.
+   Edit the receipt JSON, enter a `store_id` such as `demo`, select `own` as the source, and save the
+   correction. If you set `VIRECEIPT_REVIEW_PORT`, use that port in the URL.
+
+With the `automation` stack running, check all three routes from the repository root:
 
 ```bash
-# auto_accepted (even receipt ID)
-curl -H 'Content-Type: image/png' --data-binary @runs/synthetic-demo/SYNTHETIC_DEMO-r0002.png \
-  'http://127.0.0.1:5678/webhook/vireceipt-intake?receipt_id=r0002'
-
-# queued_for_review (odd receipt ID)
-curl -H 'Content-Type: image/png' --data-binary @runs/synthetic-demo/SYNTHETIC_DEMO-r0002.png \
-  'http://127.0.0.1:5678/webhook/vireceipt-intake?receipt_id=r0001'
-
-# needs_attention (invalid receipt ID)
-curl -H 'Content-Type: image/png' --data-binary @runs/synthetic-demo/SYNTHETIC_DEMO-r0002.png \
-  'http://127.0.0.1:5678/webhook/vireceipt-intake?receipt_id=bad'
+python scripts/compose_smoke.py --n8n-url http://127.0.0.1:5678
 ```
+
+Use your configured n8n port in the URL. The command generates its own PNG and prints one JSON
+line with the results by receipt ID. The `automation-smoke` CI job runs this check alongside the
+public API smoke test.
 
 ## Manual setup
 

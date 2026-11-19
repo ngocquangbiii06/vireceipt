@@ -50,3 +50,13 @@ jobs:
       - run: python scripts/compose_smoke.py --base-url http://127.0.0.1:8000
       - if: always()
         run: docker compose down -v
+
+  automation-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose --profile automation up -d --build --wait
+      - run: python scripts/compose_smoke.py --base-url http://127.0.0.1:8000
+      - run: python scripts/compose_smoke.py --n8n-url http://127.0.0.1:5678
+      - if: always()
+        run: docker compose --profile automation down -v

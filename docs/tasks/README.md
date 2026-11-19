@@ -125,5 +125,5 @@ Nhánh `wave/Z4` nối từ `wave/Z3`.
 
 | Mã | Việc | Người làm | Phụ thuộc | Trạng thái |
 |---|---|---|---|---|
-| [Z4-01](Z4-01.md) | Giao diện review trong stack `automation` | Codex | Z3-04 | todo |
-| [Z4-02](Z4-02.md) | Smoke test n8n ba nhánh, chạy trong CI | Codex | Z3-04, Z2-03 | todo |
+| [Z4-01](Z4-01.md) | Giao diện review trong stack `automation` | Codex | Z3-04 | review |
+| [Z4-02](Z4-02.md) | Smoke test n8n ba nhánh, chạy trong CI | Codex | Z3-04, Z2-03 | review |

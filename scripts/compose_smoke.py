@@ -1,4 +1,4 @@
-"""Check the demo API, persisted queue and metrics on a running Compose stack."""
+"""Check the demo API or n8n intake on a running Compose stack."""
 
 import argparse
 import json
@@ -7,7 +7,10 @@ import sys
 import time
 import zlib
 from typing import Any
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
+
+N8N_WEBHOOK_TIMEOUT = 60.0
 
 
 def _sample_png() -> bytes:
@@ -50,12 +53,72 @@ def _wait_for_health(base_url: str, timeout: float = 30.0) -> None:
     raise TimeoutError("/healthz never reported ready")
 
 
+def _post_webhook(url: str, png: bytes, deadline: float) -> str:
+    request = Request(url, data=png, headers={"Content-Type": "image/png"})
+    last_404 = None
+    while (remaining := deadline - time.monotonic()) > 0:
+        try:
+            with urlopen(request, timeout=min(remaining, 5.0)) as response:
+                text = response.read().decode("utf-8", errors="replace")
+            if "n8n is starting up" not in text:
+                return text
+            # /healthz can turn green before the webhook routes are served.
+            last_404 = f"n8n still starting: {text!r}"
+            time.sleep(min(0.25, max(0.0, deadline - time.monotonic())))
+            continue
+        except HTTPError as error:
+            with error:
+                detail = f"HTTP {error.code}: {error.read().decode('utf-8', errors='replace')}"
+            if error.code != 404:
+                raise ValueError(detail) from error
+            last_404 = detail
+            time.sleep(min(0.25, max(0.0, deadline - time.monotonic())))
+    raise TimeoutError(last_404 or "webhook deadline expired")
+
+
+def _check_n8n(base_url: str) -> dict[str, dict[str, Any]]:
+    _wait_for_health(base_url)
+    png = _sample_png()
+    cases = {
+        "r0002": {"route": "auto_accepted", "decision_reason": "accepted"},
+        "r0001": {"route": "queued_for_review", "decision_reason": "below_threshold"},
+        "bad": {"route": "needs_attention", "job_id": None},
+    }
+    results = {}
+    deadline = time.monotonic() + N8N_WEBHOOK_TIMEOUT
+    for receipt_id, fields in cases.items():
+        path = f"/webhook/vireceipt-intake?receipt_id={receipt_id}"
+        try:
+            raw = _post_webhook(base_url + path, png, deadline)
+        except (OSError, ValueError) as error:
+            raise ValueError(f"{path}: {error}") from error
+        try:
+            body = json.loads(raw)
+        except json.JSONDecodeError as error:
+            raise ValueError(f"{path} returned invalid JSON: {raw!r}") from error
+
+        expected = {"receipt_id": receipt_id, **fields}
+        if not isinstance(body, dict) or any(
+            key not in body or body[key] != value for key, value in expected.items()
+        ):
+            raise ValueError(f"{path} expected {json.dumps(expected)}, got {raw}")
+        results[receipt_id] = {key: body.get(key) for key in ("route", "decision_reason", "job_id")}
+    return results
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the smoke checks against the supplied demo base URL."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--base-url", required=True)
-    base_url = parser.parse_args(argv).base_url.rstrip("/")
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--base-url", help="Base URL of the published demo API")
+    target.add_argument("--n8n-url", help="Base URL of the published n8n service")
+    args = parser.parse_args(argv)
     try:
+        if args.n8n_url is not None:
+            print(json.dumps(_check_n8n(args.n8n_url.rstrip("/"))))
+            return 0
+
+        base_url = args.base_url.rstrip("/")
         _wait_for_health(base_url)
         prediction = _request_json(base_url, "/v1/extract?receipt_id=r0001", png=_sample_png())
         job_id = prediction.get("job_id")
