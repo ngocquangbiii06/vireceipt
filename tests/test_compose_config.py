@@ -57,7 +57,7 @@ def test_compose_n8n_is_opt_in_and_uses_the_internal_threshold_api(compose_servi
     automation_api = compose_services["api-automation"]
     assert "    profiles:" not in api and "VIRECEIPT_THRESHOLD_REPORT" not in api
     assert "    profiles: [automation]\n" in automation_api
-    # No public API port. The review UI shares this network namespace, so its port is published here.
+    # No public API port. The review UI shares this network, so its port is published here.
     assert "VIRECEIPT_API_PORT" not in automation_api
     assert '      - "127.0.0.1:${VIRECEIPT_REVIEW_PORT:-8501}:8501"\n' in automation_api
     assert "      VIRECEIPT_THRESHOLD_REPORT: /demo/threshold.synthetic.json\n" in automation_api
