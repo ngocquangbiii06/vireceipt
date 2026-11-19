@@ -57,7 +57,9 @@ def test_compose_n8n_is_opt_in_and_uses_the_internal_threshold_api(compose_servi
     automation_api = compose_services["api-automation"]
     assert "    profiles:" not in api and "VIRECEIPT_THRESHOLD_REPORT" not in api
     assert "    profiles: [automation]\n" in automation_api
-    assert "    ports: []\n" in automation_api
+    # No public API port. The review UI shares this network namespace, so its port is published here.
+    assert "VIRECEIPT_API_PORT" not in automation_api
+    assert '      - "127.0.0.1:${VIRECEIPT_REVIEW_PORT:-8501}:8501"\n' in automation_api
     assert "      VIRECEIPT_THRESHOLD_REPORT: /demo/threshold.synthetic.json\n" in automation_api
     assert "      - ./examples/threshold.synthetic.json:/demo/threshold.synthetic.json:ro\n" in (
         automation_api
@@ -67,7 +69,9 @@ def test_compose_n8n_is_opt_in_and_uses_the_internal_threshold_api(compose_servi
 def test_compose_review_is_opt_in_and_connects_to_the_healthy_automation_api(compose_services):
     review = compose_services.get("review", "")
     assert "    profiles: [automation]\n" in review
-    assert '      - "127.0.0.1:${VIRECEIPT_REVIEW_PORT:-8501}:8501"\n' in review
+    # The review client only accepts a loopback API URL, so it joins api-automation's network.
+    assert '    network_mode: "service:api-automation"\n' in review
+    assert "    ports:" not in review
     assert "    depends_on:\n      api-automation:\n        condition: service_healthy\n" in review
     assert "      target: review\n" in review
     assert "      - src/vireceipt/api_review_app.py\n" in review
@@ -79,7 +83,7 @@ def test_compose_review_is_opt_in_and_connects_to_the_healthy_automation_api(com
         "--browser.gatherUsageStats=false",
     ):
         assert f"      - {argument}\n" in review
-    assert '      - "--"\n      - --api\n      - http://api-automation:8000\n' in review
+    assert '      - "--"\n      - --api\n      - http://127.0.0.1:8000\n' in review
     assert re.search(
         r"^    healthcheck:\n      test: \[CMD, python, -c, .*urllib\.request.*"
         r"http://127\.0\.0\.1:8501/_stcore/health",

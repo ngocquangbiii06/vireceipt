@@ -31,7 +31,9 @@ services:
   api-automation:
     <<: *demo-api
     profiles: [automation]
-    ports: []
+    # The review UI shares this network namespace (see `review`), so its port is published here.
+    ports:
+      - "127.0.0.1:${VIRECEIPT_REVIEW_PORT:-8501}:8501"
     environment:
       <<: *demo-api-environment
       VIRECEIPT_THRESHOLD_REPORT: /demo/threshold.synthetic.json
@@ -61,8 +63,8 @@ services:
     build:
       context: .
       target: review
-    ports:
-      - "127.0.0.1:${VIRECEIPT_REVIEW_PORT:-8501}:8501"
+    # The review client only talks to a loopback API, so share api-automation's network namespace.
+    network_mode: "service:api-automation"
     depends_on:
       api-automation:
         condition: service_healthy
@@ -75,7 +77,7 @@ services:
       - --browser.gatherUsageStats=false
       - "--"
       - --api
-      - http://api-automation:8000
+      - http://127.0.0.1:8000
     healthcheck:
       test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8501/_stcore/health', timeout=2).close()"]
       interval: 5s
