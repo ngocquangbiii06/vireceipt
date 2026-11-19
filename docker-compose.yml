@@ -12,14 +12,14 @@ services:
       interval: 2s
       timeout: 3s
       retries: 15
-  api:
+  api: &demo-api
     build: .
     ports:
       - "127.0.0.1:${VIRECEIPT_API_PORT:-8000}:8000"
     depends_on:
       db:
         condition: service_healthy
-    environment:
+    environment: &demo-api-environment
       VIRECEIPT_DEMO_DB_HOST: db
       VIRECEIPT_DEMO_DB_PASSWORD: ${POSTGRES_PASSWORD:-vireceipt_demo}
     healthcheck:
@@ -28,6 +28,35 @@ services:
       timeout: 3s
       retries: 5
       start_period: 10s
+  api-automation:
+    <<: *demo-api
+    profiles: [automation]
+    ports: []
+    environment:
+      <<: *demo-api-environment
+      VIRECEIPT_THRESHOLD_REPORT: /demo/threshold.synthetic.json
+    volumes:
+      - ./examples/threshold.synthetic.json:/demo/threshold.synthetic.json:ro
+  n8n:
+    image: n8nio/n8n:2.48.5
+    profiles: [automation]
+    init: true
+    entrypoint: ["/bin/sh", "/workflows/start.sh"]
+    ports:
+      - "127.0.0.1:${VIRECEIPT_N8N_PORT:-5678}:5678"
+    depends_on:
+      api-automation:
+        condition: service_healthy
+    environment:
+      VIRECEIPT_API_URL: http://api-automation:8000
+      WEBHOOK_URL: http://127.0.0.1:${VIRECEIPT_N8N_PORT:-5678}/
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+    volumes:
+      - ./integrations/n8n:/workflows:ro
+      - n8n-data:/home/node/.n8n
 
 volumes:
   postgres-data:
+  n8n-data:

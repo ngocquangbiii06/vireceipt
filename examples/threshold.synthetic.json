@@ -1,0 +1,5 @@
+{
+  "split": "val",
+  "threshold": 0.8,
+  "note": "SYNTHETIC_DEMO — not selected on real receipts"
+}

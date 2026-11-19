@@ -11,7 +11,7 @@ def compose_services():
     config = COMPOSE.read_text(encoding="utf-8")
     services = re.search(r"^services:\n((?: +[^\n]*\n)+)", config, re.MULTILINE)
     assert services is not None
-    names_and_bodies = re.split(r"^  (\w+):\n", services[1], flags=re.MULTILINE)
+    names_and_bodies = re.split(r"^  ([\w-]+):(?: &[\w-]+)?\n", services[1], flags=re.MULTILINE)
     return dict(zip(names_and_bodies[1::2], names_and_bodies[2::2], strict=True))
 
 
@@ -36,4 +36,29 @@ def test_compose_api_probes_health_endpoint(compose_services):
         r"http://127\.0\.0\.1:8000/healthz",
         compose_services["api"],
         re.MULTILINE,
+    )
+
+
+def test_compose_n8n_is_opt_in_and_uses_the_internal_threshold_api(compose_services):
+    n8n = compose_services.get("n8n", "")
+    assert "    profiles: [automation]\n" in n8n
+    assert "    image: n8nio/n8n:2.48.5\n" in n8n
+    assert '      - "127.0.0.1:${VIRECEIPT_N8N_PORT:-5678}:5678"\n' in n8n
+    assert '      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"\n' in n8n
+    assert '      N8N_DIAGNOSTICS_ENABLED: "false"\n' in n8n
+    assert '      N8N_PERSONALIZATION_ENABLED: "false"\n' in n8n
+    assert "      VIRECEIPT_API_URL: http://api-automation:8000\n" in n8n
+    assert "      api-automation:\n        condition: service_healthy\n" in n8n
+    assert '    entrypoint: ["/bin/sh", "/workflows/start.sh"]\n' in n8n
+    assert "      - ./integrations/n8n:/workflows:ro\n" in n8n
+    assert "      - n8n-data:/home/node/.n8n\n" in n8n
+
+    api = compose_services["api"]
+    automation_api = compose_services["api-automation"]
+    assert "    profiles:" not in api and "VIRECEIPT_THRESHOLD_REPORT" not in api
+    assert "    profiles: [automation]\n" in automation_api
+    assert "    ports: []\n" in automation_api
+    assert "      VIRECEIPT_THRESHOLD_REPORT: /demo/threshold.synthetic.json\n" in automation_api
+    assert "      - ./examples/threshold.synthetic.json:/demo/threshold.synthetic.json:ro\n" in (
+        automation_api
     )

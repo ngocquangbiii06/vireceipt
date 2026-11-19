@@ -1,4 +1,6 @@
 import json
+import shutil
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -68,6 +70,52 @@ def assert_intake_routes(workflow: dict[str, Any]) -> None:
 
 def test_workflow_routes_to_three_webhook_responses(workflow):
     assert_intake_routes(workflow)
+
+
+def test_startup_retries_publication_with_the_same_workflow_id(tmp_path, workflow):
+    shell = shutil.which("sh")
+    if shell is None or shutil.which("node") is None:
+        pytest.skip("n8n startup test requires sh and Node.js")
+
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    fake_n8n = fake_bin / "n8n"
+    fake_n8n.write_text(
+        """#!/bin/sh
+set -eu
+case "$1" in
+  import:workflow)
+    node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).id' \
+      "${2#--input=}" >> calls ;;
+  publish:workflow)
+    printf '%s\\n' "${2#--id=}" >> calls
+    test -f allow-publish || exit 23 ;;
+  start) echo start >> calls ;;
+  *) exit 1 ;;
+esac
+""",
+        encoding="utf-8",
+        newline="\n",
+    )
+    fake_n8n.chmod(0o755)
+    command = [
+        shell,
+        "-c",
+        'export HOME="$PWD" PATH="$PWD/bin:$PATH"; exec sh "$1"',
+        "test-startup",
+        WORKFLOW.with_name("start.sh").as_posix(),
+    ]
+    assert subprocess.run(command, cwd=tmp_path, check=False, timeout=15).returncode == 23
+    (tmp_path / "allow-publish").touch()
+    for _ in range(2):
+        subprocess.run(command, cwd=tmp_path, check=True, timeout=15)
+
+    first_import, first_publish, retry_import, retry_publish, *starts = (
+        (tmp_path / "calls").read_text(encoding="utf-8").splitlines()
+    )
+    assert first_import
+    assert first_import == first_publish == retry_import == retry_publish == workflow["id"]
+    assert starts == ["start", "start"]
 
 
 def test_connection_check_rejects_disconnected_branch(workflow):

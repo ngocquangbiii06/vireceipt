@@ -52,8 +52,16 @@ If port 8000 is already in use, set `VIRECEIPT_API_PORT` to a free port such as 
 running Compose, and use that port in the API URL.
 
 Open the API docs at `http://127.0.0.1:8000/docs`, send a generated PNG to `POST /v1/extract`
-with `receipt_id=r0001`, and inspect the queue via `GET /v1/requests`. For webhook intake,
-import the [n8n workflow template](integrations/n8n/).
+with `receipt_id=r0001`, and inspect the queue via `GET /v1/requests`.
+
+To start the same stack with n8n and a preconfigured synthetic threshold, use:
+
+```bash
+docker compose --profile automation up
+```
+
+The [n8n demo](integrations/n8n/#compose-demo) shows how to send an image to the published
+webhook and exercise `auto_accepted`, `queued_for_review`, and `needs_attention`.
 
 ## Architecture
 

@@ -1,9 +1,45 @@
 # ViReceipt intake in n8n
 
+## Compose demo
+
+From the repository root, start the synthetic demo with the production webhook already published.
+
+```bash
+docker compose --profile automation up
+```
+
+n8n imports and publishes the workflow on first start and keeps it in the `n8n-data` volume
+across restarts. The workflow calls the internal API with the checked-in
+`SYNTHETIC_DEMO` threshold. With the default profile, the published API runs without a
+threshold. Set `VIRECEIPT_API_PORT` before starting Compose if port 8000 is in use. If you
+change `VIRECEIPT_N8N_PORT` from 5678, use that port in the webhook URLs below.
+
+Generate the PNG with `uv run python scripts/demo_offline.py --out runs/synthetic-demo`
+if you have yet to run the offline demo. Send the same PNG with different receipt IDs to
+see all three routes.
+
+```bash
+# auto_accepted (even receipt ID)
+curl -H 'Content-Type: image/png' --data-binary @runs/synthetic-demo/SYNTHETIC_DEMO-r0002.png \
+  'http://127.0.0.1:5678/webhook/vireceipt-intake?receipt_id=r0002'
+
+# queued_for_review (odd receipt ID)
+curl -H 'Content-Type: image/png' --data-binary @runs/synthetic-demo/SYNTHETIC_DEMO-r0002.png \
+  'http://127.0.0.1:5678/webhook/vireceipt-intake?receipt_id=r0001'
+
+# needs_attention (invalid receipt ID)
+curl -H 'Content-Type: image/png' --data-binary @runs/synthetic-demo/SYNTHETIC_DEMO-r0002.png \
+  'http://127.0.0.1:5678/webhook/vireceipt-intake?receipt_id=bad'
+```
+
+## Manual setup
+
 1. Import [`receipt-intake.workflow.json`](receipt-intake.workflow.json) into n8n.
 2. Set `VIRECEIPT_API_URL` in the n8n process environment to the base URL of a running
    [ViReceipt API](../../README.md#local-extraction-api), without a trailing slash. The API
-   must be reachable from n8n. The n8n instance must allow `$env` access in expressions.
+   must be reachable from n8n. Set `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` so the HTTP Request
+   node can read `$env.VIRECEIPT_API_URL` in its URL expression. The Compose demo sets this
+   variable on its loopback-only n8n service.
 3. Open **Receipt webhook**, click **Listen for test event**, and use its displayed Test URL.
    To use the Production URL, publish or activate the workflow first.
 
