@@ -1,6 +1,7 @@
 """Read gold labels and predictions from JSON Lines files."""
 
 import json
+import math
 from dataclasses import dataclass, field
 from io import BytesIO, TextIOWrapper
 from pathlib import Path
@@ -67,13 +68,21 @@ def load_gold(path: str | Path, *, content: bytes | None = None) -> list[GoldRec
         for key in ("id", "store_id", "receipt"):
             if key not in obj:
                 raise DataError(f"{where}: missing '{key}'")
+        for key in ("id", "store_id"):
+            if not isinstance(obj[key], str) or not obj[key].strip():
+                raise DataError(f"{where}: {key} must be a non-empty string")
         if obj["id"] in seen:
             raise DataError(f"{where}: duplicate id {obj['id']!r}")
         seen.add(obj["id"])
         errors = validate_receipt(obj["receipt"])
         if errors:
             raise DataError(f"{where}: receipt does not match schema: {errors[0]}")
-        quality = tuple(obj.get("quality") or ["good"])
+        raw_quality = obj.get("quality") or ["good"]
+        if not isinstance(raw_quality, list) or not all(isinstance(t, str) for t in raw_quality):
+            raise DataError(f"{where}: quality must be a list of tags")
+        quality = tuple(raw_quality)
+        if len(set(quality)) != len(quality):
+            raise DataError(f"{where}: duplicate quality tag(s) in {list(quality)}")
         unknown = set(quality) - QUALITY_TAGS
         if unknown:
             raise DataError(f"{where}: unknown quality tag(s) {sorted(unknown)}")
@@ -83,7 +92,8 @@ def load_gold(path: str | Path, *, content: bytes | None = None) -> list[GoldRec
                 store_id=obj["store_id"],
                 receipt=obj["receipt"],
                 quality=quality,
-                source=obj.get("source", "own"),
+                # A label without a declared source is never assumed to be a own photo.
+                source=obj.get("source", "unspecified"),
                 image=obj.get("image"),
             )
         )
@@ -101,6 +111,15 @@ def load_predictions(path: str | Path, *, content: bytes | None = None) -> list[
         where = f"{path}:{lineno}"
         if "id" not in obj or "receipt" not in obj:
             raise DataError(f"{where}: each prediction needs 'id' and 'receipt'")
+        for key in ("latency_ms", "cost_usd"):
+            value = obj.get(key)
+            if value is not None and (
+                isinstance(value, bool)
+                or not isinstance(value, int | float)
+                or not math.isfinite(value)
+                or value < 0
+            ):
+                raise DataError(f"{where}: {key} must be a non-negative finite number")
         if obj["id"] in seen:
             raise DataError(f"{where}: duplicate id {obj['id']!r}")
         seen.add(obj["id"])

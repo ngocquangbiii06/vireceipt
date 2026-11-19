@@ -168,12 +168,6 @@ def _percentile(values: list[float], q: float) -> float:
     return ordered[k]
 
 
-def _f1(p: float | None, r: float | None) -> float | None:
-    if p is None or r is None or p + r == 0:
-        return None
-    return 2 * p * r / (p + r)
-
-
 def abstention_summary(results: list[ReceiptResult]) -> dict[str, Any]:
     """Accuracy among the most confident receipts, and accept/review outcomes if decided."""
     n = len(results)
@@ -267,7 +261,8 @@ def summarize(results: list[ReceiptResult]) -> Summary:
         "predicted": n_pred,
         "precision": precision,
         "recall": recall,
-        "f1": _f1(precision, recall),
+        # 2TP / (2TP + FP + FN): 0 when every line is wrong, undefined only if both are empty.
+        "f1": 2 * tp / (n_pred + n_gold) if n_pred + n_gold else None,
     }
 
     latencies = [r.latency_ms for r in results if r.latency_ms is not None]

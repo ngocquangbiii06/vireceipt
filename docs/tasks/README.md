@@ -137,3 +137,11 @@ Nhánh `wave/Z6`.
 |---|---|---|---|---|
 | [Z6-01](Z6-01.md) | Benchmark API với extractor tổng hợp | Codex | Z1-02, Z2-02 | review |
 | [Z6-02](Z6-02.md) | Kiểm chứng lệnh trong README | Codex | — | review |
+
+## Đợt Z7 — sửa lỗi lõi sau review độc lập (Claude lập 2026-11-19 theo ủy quyền của chủ repo)
+
+Nhánh `wave/Z7` nối từ `wave/Z6`.
+
+| Mã | Việc | Người làm | Phụ thuộc | Trạng thái |
+|---|---|---|---|---|
+| [Z7-01](Z7-01.md) | Sửa 16 lỗi tính đúng đắn từ review độc lập mã lõi | Claude | Z6-02 | review |

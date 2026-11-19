@@ -69,15 +69,14 @@ def test_calendar_and_date_checks_use_injected_today(receipt, issued, code, seve
     assert any(i.code == code and i.severity == severity for i in result.issues)
 
 
-def test_uncheckable_arithmetic_warns_instead_of_crashing(receipt):
+def test_huge_quantity_is_checked_exactly_and_warns_instead_of_crashing(receipt):
     from vireceipt.verify import verify_receipt
 
     receipt["items"][0]["quantity"] = 1e100
     result = verify_receipt(receipt, today=TODAY)
     assert result.schema_valid
-    assert any(
-        i.code == "arithmetic_uncheckable" and i.severity == "warning" for i in result.issues
-    )
+    # Exact arithmetic can still decide that the printed amount does not match.
+    assert any(i.code == "line_amount" and i.severity == "warning" for i in result.issues)
 
 
 @pytest.mark.parametrize("scenario", ["mixed-large-float", "sum-display-limit"])

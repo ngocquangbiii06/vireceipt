@@ -52,3 +52,15 @@ def test_levenshtein_and_similarity():
     assert similarity("Bánh mì", "BÁNH MÌ") == 1.0
     assert similarity("", "") == 1.0
     assert 0.9 < similarity("Cà phê sữa đá", "Cà phê sữa đả") < 1.0
+
+
+@pytest.mark.parametrize("text", ["12 34", "1 2345", "1.234 56", "12 3456"])
+def test_misgrouped_separated_amounts_are_rejected(text):
+    assert parse_money(text) is None
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"), [("1 234 567", 1234567), ("12 345 đ", 12345), ("1 234", 1234)]
+)
+def test_space_grouped_amounts_still_parse(text, expected):
+    assert parse_money(text) == expected

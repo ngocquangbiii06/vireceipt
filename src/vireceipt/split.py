@@ -4,6 +4,7 @@ import argparse
 import random
 import sys
 from collections import Counter
+from fractions import Fraction
 from pathlib import Path
 
 from vireceipt.eval.io import DataError, GoldRecord, load_gold
@@ -35,7 +36,8 @@ def split_by_store(
         count += len(stores[store])
     remaining = sorted(set(stores) - test_stores)
     rng.shuffle(remaining)
-    target = val_frac * sum(len(stores[s]) for s in remaining)
+    # Exact rational arithmetic: 0.14 * 50 must be 7, not 7.000000000000001.
+    target = Fraction(str(val_frac)) * sum(len(stores[s]) for s in remaining)
     val_stores, count = set(), 0
     for store in remaining:
         if count >= target:

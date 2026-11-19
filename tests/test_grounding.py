@@ -138,3 +138,58 @@ def test_currency_punctuation_does_not_turn_money_into_quantity(grounded_receipt
 
     grounded_receipt["items"][0]["quantity"] = 2
     assert "items.0.quantity" in check_grounding(grounded_receipt, printed).unsupported_fields
+
+
+def test_nfd_ocr_gives_the_same_verdict_as_nfc(grounded_receipt):
+    import unicodedata
+
+    from vireceipt.grounding import check_grounding
+
+    grounded_receipt["items"][0].update(quantity=2, unit_price=None, amount=None)
+    grounded_receipt.update(subtotal=None, total=2)
+    text = "Minh Anh\n12/10/2026 18:42\nSữa tươi\nTổng: 2 đồng"
+    nfc = check_grounding(grounded_receipt, unicodedata.normalize("NFC", text))
+    nfd = check_grounding(grounded_receipt, unicodedata.normalize("NFD", text))
+    assert nfc.unsupported_fields == nfd.unsupported_fields
+    assert "items.0.quantity" in nfd.unsupported_fields
+
+
+@pytest.mark.parametrize(
+    ("printed", "clock", "grounded"),
+    [
+        ("06:42 PM", "18:42", True),
+        ("06:42 PM", "06:42", False),
+        ("6:42 pm", "18:42", True),
+        ("06:42 AM", "06:42", True),
+        ("06:42 AM", "18:42", False),
+        ("12:05 AM", "00:05", True),
+        ("12:05 PM", "12:05", True),
+        ("12:05 PM", "00:05", False),
+        ("18:42", "18:42", True),
+        ("18h42", "18:42", True),
+    ],
+)
+def test_twelve_hour_clock_is_converted_before_matching(grounded_receipt, printed, clock, grounded):
+    from vireceipt.grounding import check_grounding
+
+    grounded_receipt["issued_at"]["time"] = clock
+    text = (
+        "CỬA HÀNG MINH ANH\n12 Lý Thường Kiệt, Q.10, TP.HCM\n"
+        f"ĐT 090 123 4567 MST 031-234-5678\n12/10/2026 {printed}\n"
+        "Sữa tươi 1,5 x 32.000đ = 48k\nTiền mặt"
+    )
+    unsupported = check_grounding(grounded_receipt, text).unsupported_fields
+    assert ("issued_at.time" not in unsupported) is grounded
+
+
+def test_adjacent_decimal_quantity_and_price_columns_are_separate_tokens(grounded_receipt):
+    from vireceipt.grounding import check_grounding
+
+    grounded_receipt["items"] = [{"name": "Kẹo", "quantity": 1.5, "unit_price": 500, "amount": 750}]
+    grounded_receipt.update(subtotal=None, total=750)
+    text = (
+        "CỬA HÀNG MINH ANH\n12 Lý Thường Kiệt, Q.10, TP.HCM\n"
+        "ĐT 090 123 4567 MST 031-234-5678\n12/10/2026 18:42\n"
+        "Kẹo 1,5 500đ 750đ\nTiền mặt"
+    )
+    assert check_grounding(grounded_receipt, text).unsupported_fields == ()

@@ -4,8 +4,9 @@ import argparse
 import re
 import sys
 from dataclasses import dataclass
-from datetime import date
-from decimal import ROUND_HALF_UP, Decimal
+from datetime import UTC, date, datetime, timedelta, timezone
+from decimal import Decimal
+from fractions import Fraction
 from pathlib import Path
 from typing import Any, Literal
 
@@ -22,6 +23,15 @@ class Issue:
     message: str
 
 
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _vietnam_today() -> date:
+    """Today in Vietnam (UTC+7), so a UTC server does not call a just-issued receipt future."""
+    return _utc_now().astimezone(timezone(timedelta(hours=7))).date()
+
+
 def check_receipt(receipt: dict[str, Any], *, today: date | None = None) -> list[Issue]:
     """Check a schema-valid receipt without changing it or reading files."""
     issues = []
@@ -32,11 +42,9 @@ def check_receipt(receipt: dict[str, Any], *, today: date | None = None) -> list
     for index, item in enumerate(receipt["items"], start=1):
         quantity, price, amount = (item[key] for key in ("quantity", "unit_price", "amount"))
         if all(value is not None for value in (quantity, price, amount)):
-            expected = int(
-                (Decimal(str(quantity)) * Decimal(str(price))).quantize(
-                    Decimal("1"), rounding=ROUND_HALF_UP
-                )
-            )
+            # Exact product, then one rounding: a 28-digit Decimal context would round twice.
+            exact = Fraction(Decimal(str(quantity))) * Fraction(Decimal(str(price)))
+            expected = int((exact + Fraction(1, 2)) // 1)
             if expected != amount:
                 warn(
                     "line_amount",
@@ -65,7 +73,7 @@ def check_receipt(receipt: dict[str, Any], *, today: date | None = None) -> list
             )
     issued = receipt["issued_at"]["date"]
     if issued is not None:
-        current = (today or date.today()).isoformat()
+        current = (today or _vietnam_today()).isoformat()
         if issued > current:
             warn("date_future", f"Ngày {issued} sau ngày kiểm tra {current}.")
         if issued < "2015-01-01":

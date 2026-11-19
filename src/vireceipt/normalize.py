@@ -4,7 +4,7 @@ import re
 import unicodedata
 
 _WS = re.compile(r"\s+")
-_CURRENCY = re.compile(r"(vnđ|vnd|đồng|dong|đ|₫|d)$")
+_CURRENCY = re.compile(r"\s*(vnđ|vnd|đồng|dong|đ|₫|d)$")
 
 
 def norm_text(s: str) -> str:
@@ -52,11 +52,12 @@ def parse_money(s: str) -> int | None:
     A leading minus sign is ignored: discounts are stored as positive numbers.
     Returns None when the text is not an amount.
     """
-    t = norm_text(s).casefold().replace(" ", "").lstrip("-+")
-    t = _CURRENCY.sub("", t)
+    t = norm_text(s).casefold().lstrip("-+").strip()
+    t = _CURRENCY.sub("", t).strip()
     multiplier = 1
     if t.endswith("k"):
-        multiplier, t = 1000, t[:-1]
-    if not t or not re.fullmatch(r"\d+([.,]\d{3})*", t):
+        multiplier, t = 1000, t[:-1].strip()
+    # A space is a thousands separator only before a group of exactly three digits.
+    if not t or not re.fullmatch(r"\d+(?:[ .,]\d{3})*", t):
         return None
-    return int(re.sub(r"[.,]", "", t)) * multiplier
+    return int(re.sub(r"[ .,]", "", t)) * multiplier

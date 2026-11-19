@@ -113,6 +113,10 @@ class RequestStore:
         try:
             payload = json.dumps(row, ensure_ascii=False, allow_nan=False)
             payload.encode("utf-8")
+            # Keys of different types that print the same ({"1": ..., 1: ...}) would silently
+            # collapse on read, so the stored snapshot must decode back to what was saved.
+            if json.loads(payload) != row:
+                raise ValueError("snapshot does not round-trip")
         except (TypeError, ValueError, OverflowError, RecursionError) as error:
             raise ValueError("Prediction must be strict UTF-8 JSON") from error
         job_id = str(uuid4())

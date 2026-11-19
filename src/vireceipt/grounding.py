@@ -1,6 +1,7 @@
 """Conservative OCR presence checks; presence does not prove field alignment or correctness."""
 
 import re
+import unicodedata
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -8,11 +9,14 @@ from typing import Any
 
 from vireceipt.normalize import digits_only, norm_loose, norm_text, parse_money
 
+# Thousands-grouped integers (also space-grouped) come first; a decimal such as "1,5" falls through
+# to the plain alternative, so "1,5 500đ" is a quantity and a price, not one number.
 _NUMBER = re.compile(
-    r"(?<![\w.,])[+-]?\d+(?:[.,]\d+)*(?:[ \u00a0]\d{3})*"
+    r"(?<![\w.,])[+-]?(?:\d{1,3}(?:[.,]\d{3})*(?:[ \u00a0]\d{3})*|\d+(?:[.,]\d+)*)"
     r"(?:[ \t]*(?:vnđ|vnd|đồng|dong|đ|₫|d|k)(?!\w)|(?!\w|[.,]\d))",
     re.IGNORECASE,
 )
+_CLOCK = re.compile(r"(?<!\d)(\d{1,2})[:hH](\d{2})(?!\d)(?:[ \t]*([ap])\.?m(?!\w))?", re.IGNORECASE)
 _PAYMENT = {
     "cash": ("tiền mặt", "cash"),
     "card": ("thẻ", "card"),
@@ -53,10 +57,25 @@ def _date_present(value: str, text: str) -> bool:
     return re.search(pattern, text) is not None
 
 
+def _clock_times(text: str) -> set[str]:
+    """Return printed clock times as HH:MM on a 24-hour clock, converting AM/PM."""
+    times = set()
+    for match in _CLOCK.finditer(text):
+        hour, minute, meridiem = int(match[1]), match[2], (match[3] or "").lower()
+        if meridiem:
+            if not 1 <= hour <= 12:
+                continue
+            hour = hour % 12 + (12 if meridiem == "p" else 0)
+        if hour <= 23 and int(minute) <= 59:
+            times.add(f"{hour:02d}:{minute}")
+    return times
+
+
 def check_grounding(receipt: dict[str, Any], ocr_text: str | None) -> GroundingResult:
     """Check populated fields of a schema-valid receipt without reading labels or files."""
     if ocr_text is None or not ocr_text.strip():
         return GroundingResult(False)
+    ocr_text = unicodedata.normalize("NFC", ocr_text)
     normalized = norm_loose(ocr_text)
     contacts = {digits_only(match.group()) for match in _CONTACT.finditer(ocr_text)}
     money, quantities = set(), set()
@@ -109,9 +128,7 @@ def check_grounding(receipt: dict[str, Any], ocr_text: str | None) -> GroundingR
     check(
         "issued_at.time",
         clock,
-        clock is None
-        or re.search(rf"(?<!\d){re.escape(clock).replace(':', '[:hH]')}(?!\d)", ocr_text)
-        is not None,
+        clock is None or clock in _clock_times(ocr_text),
     )
     method = receipt["payment_method"]
     check(

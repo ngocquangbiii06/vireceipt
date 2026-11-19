@@ -16,7 +16,8 @@ DEFAULT_LOCK = Path("locks/test.sha256")
 def canonical_hash(labels_path: str | Path) -> tuple[str, int]:
     """SHA-256 of the labels sorted by id and dumped canonically, plus the record count.
 
-    Key order, whitespace and line endings do not change the hash; any label value does.
+    Key order, whitespace and line endings do not change the hash; any label value does,
+    including the declared source and the image path.
     """
     records = sorted(load_gold(labels_path), key=lambda r: r.id)
     h = hashlib.sha256()
@@ -25,6 +26,8 @@ def canonical_hash(labels_path: str | Path) -> tuple[str, int]:
             "id": r.id,
             "store_id": r.store_id,
             "quality": list(r.quality),
+            "source": r.source,
+            "image": r.image,
             "receipt": r.receipt,
         }
         h.update(

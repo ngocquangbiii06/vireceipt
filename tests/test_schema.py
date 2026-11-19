@@ -33,3 +33,20 @@ def test_nulls_allowed_where_field_may_be_absent(receipt):
     receipt["items"] = []
     receipt["subtotal"] = receipt["total"] = None
     assert is_valid_receipt(receipt)
+
+
+def test_time_and_date_reject_trailing_newline_and_non_ascii_digits(receipt):
+    for field, bad in (
+        ("time", "18:42\n"),
+        ("date", "2026-11-19\n"),
+        ("time", "١٨:٤٢"),
+        ("date", "٢٠٢٦-١١-١٩"),
+    ):
+        broken = {**receipt, "issued_at": {**receipt["issued_at"], field: bad}}
+        assert not is_valid_receipt(broken), (field, bad)
+
+
+def test_non_finite_numbers_are_not_valid(receipt):
+    for bad in (float("nan"), float("inf"), float("-inf")):
+        broken = {**receipt, "items": [{**receipt["items"][0], "quantity": bad}]}
+        assert not is_valid_receipt(broken), bad
