@@ -62,3 +62,27 @@ def test_compose_n8n_is_opt_in_and_uses_the_internal_threshold_api(compose_servi
     assert "      - ./examples/threshold.synthetic.json:/demo/threshold.synthetic.json:ro\n" in (
         automation_api
     )
+
+
+def test_compose_review_is_opt_in_and_connects_to_the_healthy_automation_api(compose_services):
+    review = compose_services.get("review", "")
+    assert "    profiles: [automation]\n" in review
+    assert '      - "127.0.0.1:${VIRECEIPT_REVIEW_PORT:-8501}:8501"\n' in review
+    assert "    depends_on:\n      api-automation:\n        condition: service_healthy\n" in review
+    assert "      target: review\n" in review
+    assert "      - src/vireceipt/api_review_app.py\n" in review
+    for argument in (
+        "streamlit",
+        "run",
+        "--server.address=0.0.0.0",
+        "--server.headless=true",
+        "--browser.gatherUsageStats=false",
+    ):
+        assert f"      - {argument}\n" in review
+    assert '      - "--"\n      - --api\n      - http://api-automation:8000\n' in review
+    assert re.search(
+        r"^    healthcheck:\n      test: \[CMD, python, -c, .*urllib\.request.*"
+        r"http://127\.0\.0\.1:8501/_stcore/health",
+        review,
+        re.MULTILINE,
+    )
