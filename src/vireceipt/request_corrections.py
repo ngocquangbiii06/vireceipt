@@ -26,6 +26,7 @@ def prepare_correction(
         or not isinstance(quality, list)
         or not quality
         or any(not isinstance(tag, str) or tag not in QUALITY_TAGS for tag in quality)
+        or len(set(quality)) != len(quality)
         or not isinstance(notes, str)
     ):
         raise ValueError("Invalid correction metadata")

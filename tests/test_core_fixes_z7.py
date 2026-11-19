@@ -134,3 +134,20 @@ def test_validation_fraction_is_not_inflated_by_float_error():
     records = [GoldRecord(f"r{i:04d}", f"shop-{i}", receipt_) for i in range(50)]
     groups = split_by_store(records, test_n=0, val_frac=0.14, seed=13)
     assert len(groups["val"]) == 7
+
+
+@pytest.mark.parametrize("quality", [["blurry", "blurry"], [["good"]], [{"a": 1}]])
+def test_correction_quality_must_be_distinct_hashable_known_tags(receipt, quality):
+    from vireceipt.request_corrections import prepare_correction
+
+    with pytest.raises(ValueError):
+        prepare_correction(receipt, store_id="shop", source="own", quality=quality)
+
+
+@pytest.mark.parametrize("quality", [["blurry", "blurry"], [["good"]], [{"a": 1}]])
+def test_labeling_form_quality_must_be_distinct_hashable_known_tags(receipt, quality):
+    from vireceipt.labeling.form import build_record
+
+    form = dict(id="r0001", image="images/a.jpg", store_id="shop", quality=quality)
+    with pytest.raises(ValueError):
+        build_record(form)

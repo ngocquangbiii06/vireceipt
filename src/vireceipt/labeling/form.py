@@ -103,7 +103,8 @@ def build_record(values: dict[str, Any]) -> dict[str, Any]:
         source not in {"own", "mcocr"}
         or not isinstance(quality, list)
         or not quality
-        or set(quality) - QUALITY_TAGS
+        or any(not isinstance(tag, str) or tag not in QUALITY_TAGS for tag in quality)
+        or len(set(quality)) != len(quality)
     ):
         raise ValueError("Nguồn hoặc nhãn chất lượng không hợp lệ.")
     return dict(
