@@ -1,6 +1,20 @@
+<div align="center">
+
 # ViReceipt
 
-Vietnamese receipt extraction that checks its own output and says when it is not sure.
+**Vietnamese receipt extraction that checks its own output and says when it is not sure.**
+
+**Python · FastAPI · PostgreSQL · Docker Compose · n8n · Streamlit · PaddleOCR · JSON Schema**
+
+[Quick start](#quick-start) · [Architecture](#architecture) · [Evaluation](#evaluation-protocol) · [API overhead](#measure-api-overhead) · [Roadmap](#roadmap) · [License](#license)
+
+</div>
+
+## What it does
+
+ViReceipt takes a phone photo of a Vietnamese shop receipt and turns it into structured data: seller, date, items and total.
+It then checks its own answer, for example whether the numbers add up, and by default sends every result to a human review queue instead of trusting it.
+Real-receipt accuracy is not measured yet, and the demo below runs on synthetic data only.
 
 ViReceipt reads a phone photo of a Vietnamese retail receipt and returns structured JSON
 (seller, date, line items, subtotal, discount, VAT, total). The verifier checks the schema,
@@ -12,6 +26,18 @@ threshold report, predictions that meet the threshold and pass verification can 
 > labeling tools, evaluation harness and a configurable VLM API adapter exist. Real-receipt
 > accuracy and model performance remain unmeasured. Future benchmark numbers will come
 > from reports in `results/`, with the commit, model version and sample count.
+
+## Quick start
+
+All demo data is synthetic. Sync the environment, run the offline demo, then optionally start the
+Docker stack (API docs at `http://127.0.0.1:8000/docs`). Details are in
+[Try it in 1 minute](#try-it-in-1-minute) and the developer [Quickstart](#quickstart).
+
+```bash
+uv sync --locked --inexact --group api --group storage --group label
+uv run python scripts/demo_offline.py --out runs/synthetic-demo
+docker compose up
+```
 
 ## Why this project
 
