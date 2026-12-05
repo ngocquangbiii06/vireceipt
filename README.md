@@ -6,26 +6,64 @@
 
 **Python · FastAPI · PostgreSQL · Docker Compose · n8n · Streamlit · PaddleOCR · JSON Schema**
 
-[Quick start](#quick-start) · [Architecture](#architecture) · [Evaluation](#evaluation-protocol) · [API overhead](#measure-api-overhead) · [Roadmap](#roadmap) · [License](#license)
+[See it](#see-it-in-action) · [Design](#system-design) · [Quick start](#quick-start) · [Evaluation](#evaluation-protocol) · [API overhead](#measure-api-overhead) · [Roadmap](#roadmap) · [License](#license)
 
 </div>
 
-## What it does
+## From a crumpled receipt photo to a record a person has checked
 
-ViReceipt takes a phone photo of a Vietnamese shop receipt and turns it into structured data: seller, date, items and total.
-It then checks its own answer, for example whether the numbers add up, and by default sends every result to a human review queue instead of trusting it.
-Real-receipt accuracy is not measured yet, and the demo below runs on synthetic data only.
+A phone photo of a Vietnamese shop receipt is easy for a person to read and awkward for software. A model that reads it can still be wrong, and a wrong total that nobody notices is worse than no answer.
 
 ViReceipt reads a phone photo of a Vietnamese retail receipt and returns structured JSON
 (seller, date, line items, subtotal, discount, VAT, total). The verifier checks the schema,
 arithmetic and dates, and checks grounding when OCR text is available. By default there is no
 threshold, so every prediction goes to `review` with reason `no_threshold`. With a configured
 threshold report, predictions that meet the threshold and pass verification can be marked `accept`.
+Human corrections are saved separately from the original prediction. Real-receipt accuracy is not
+measured yet, and the demo runs on synthetic data only.
 
 > **Status: extraction pipeline implemented; synthetic API overhead measured.** The schema,
 > labeling tools, evaluation harness and a configurable VLM API adapter exist. Real-receipt
 > accuracy and model performance remain unmeasured. Future benchmark numbers will come
 > from reports in `results/`, with the commit, model version and sample count.
+
+## See it in action
+
+<table>
+  <tr><th>Human review queue</th><th>Verifier output on a queued receipt</th><th>API docs (Swagger)</th></tr>
+  <tr>
+    <td><img src="docs/assets/app/review-queue.png" width="260" alt="Streamlit review UI with the status filter set to review and a dropdown listing five queued synthetic receipts by job ID" /></td>
+    <td><img src="docs/assets/app/receipt-detail.png" width="260" alt="Original prediction JSON for a queued synthetic receipt showing confidence 0.5, decision review, decision_reason below_threshold, schema_valid true, empty verification_issues and grounding not checked" /></td>
+    <td><img src="docs/assets/app/api-docs.png" width="260" alt="FastAPI Swagger page listing POST /v1/extract, GET /v1/requests, the detail and image routes, PUT correction, GET metrics and healthz" /></td>
+  </tr>
+</table>
+
+<p align="center"><sub>Captured 2026-12-05 from the local `docker compose --profile automation` stack, synthetic demo data only.
+The queue shows receipts routed by the synthetic threshold; none of this measures real-receipt accuracy.
+<a href="docs/assets/app/README.md">How these were captured</a>.</sub></p>
+
+## System design
+
+```mermaid
+flowchart LR
+    P[Receipt photo] --> N[n8n webhook<br/>receipt-intake workflow]
+    N --> E["POST /v1/extract<br/>(FastAPI)"]
+    E --> X["Extractor<br/>OCR + LLM or VLM API"]
+    X --> V["Verifier<br/>schema, arithmetic, date, grounding"]
+    V --> D{Decision<br/>threshold + checks}
+    D -->|accept| A[auto_accepted]
+    D -->|review| Q[(PostgreSQL<br/>review queue)]
+    E --> Q
+    Q --> R[Streamlit review UI]
+    R -->|"PUT /v1/requests/{id}/correction"| Q
+    Q --> M["GET /v1/metrics"]
+```
+
+The extractor only proposes a receipt. The verifier and the decision step, which are
+deterministic code, decide whether it is accepted or queued, and by default everything is queued.
+Original predictions and human corrections are stored separately, so a correction never
+overwrites the model output. The demo compose stack uses a synthetic extractor; the OCR + LLM and
+VLM API adapters are implemented but unmeasured.
 
 ## Quick start
 
@@ -117,18 +155,22 @@ succeeded. These numbers say nothing about OCR or model speed, and they will dif
 
 ## Architecture
 
-The diagram shows the target architecture.
+The target pipeline is below. The status table shows what is implemented today. The data flow of the
+running stack is in [System design](#system-design).
 
-```
-photo ──► preprocess (rotate, crop, quality score)
-      ──► extractor, one of:
-            A. PaddleOCR + LLM
-            B. commercial VLM API (reference for accuracy and cost)
-            C. ~2B VLM fine-tuned with QLoRA          ← main model
-      ──► JSON (schemas/receipt.schema.json)
-      ──► verifier: schema, arithmetic, date, grounding in OCR text, confidence
-      ──► accept  |  flag fields  |  send to human review
-      ──► FastAPI + PostgreSQL + review UI (corrections saved) + n8n workflow template
+```mermaid
+flowchart TD
+    A["photo"] --> B["preprocess (planned)<br/>rotate, crop, quality score"]
+    B --> C{"extractor, one of"}
+    C --> C1["A. PaddleOCR + LLM"]
+    C --> C2["B. commercial VLM API"]
+    C --> C3["C. ~2B VLM, QLoRA (planned)"]
+    C1 --> D[JSON schema]
+    C2 --> D
+    C3 --> D
+    D --> E["verifier: schema, arithmetic, date,<br/>OCR grounding, confidence"]
+    E --> F[accept / flag fields / human review]
+    F --> G[FastAPI + PostgreSQL + review UI + n8n template]
 ```
 
 | Component | Status | Scope |
